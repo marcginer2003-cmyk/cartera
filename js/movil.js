@@ -6,8 +6,12 @@ import { panelCostesExposicion } from './exposicion.js';
 import * as G from './graficos.js';
 import * as K from './cripto.js';
 import { graficoTactil, minigrafico } from './tactil.js';
+import { aplicarVivo, peticionVivo } from './vivo.js';
 
-const PERIODOS_M = ['1M', '3M', '6M', 'YTD', '1A', '3A', '5A', 'MAX'];
+const PERIODOS_M = ['1D', '1S', '1M', '3M', '6M', 'YTD', '1A', '3A', '5A', 'MAX'];
+// horizonte de las tarjetas de la portada
+const HORIZONTES = [['1D', '1 día'], ['1S', '1 semana'], ['1M', '1 mes'], ['3M', '3 meses'], ['6M', '6 meses'],
+  ['YTD', 'Este año'], ['1A', '1 año'], ['3A', '3 años'], ['5A', '5 años'], ['MAX', 'Desde el inicio']];
 const fmtTit = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 4 });
 const fmtHora = new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit' });
 const fmtLarga = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', timeZone: 'UTC' });
@@ -20,6 +24,8 @@ const E = {
   periodo: aPeriodo(leerLocal('m_periodo', '1A')),
   periodoActivo: aPeriodo(leerLocal('m_periodo_activo', '1A')),
   rango: leerLocal('m_rango', null),          // fechas elegidas a mano: { desde, hasta }
+  horizonte: leerLocal('m_horizonte', '1D'),  // el de las tarjetas de la portada
+  vivo: null,                                 // cotizaciones en directo aplicadas
   activa: null, nombreCartera: '', esReal: false, real: null, pCartera: null, movs: [],
 };
 const ctx = { aviso, actualizar() {}, ir() {}, repintar: () => pintar({ mismoScroll: true }) };
@@ -48,6 +54,7 @@ const ic = {
   ajustes: () => svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>', { ancho: 1.7 }),
   recargar: () => svg('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>', { ancho: 2.2 }),
   calendario: () => svg('<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>', { ancho: 2 }),
+  abajo: () => svg('<path d="M7 10l5 5 5-5"/>', { ancho: 2.4 }),
   candado: () => svg('<rect x="5" y="11" width="14" height="9.5" rx="2.2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', { ancho: 1.8 }),
 };
 
@@ -133,6 +140,7 @@ function construir(trozos) {
   E.rf = +E.ajustes.tipo_sin_riesgo || 0;
   E.moneda = E.ajustes.moneda || 'EUR';
   colorear();
+  if (vivoUltimo && Date.now() - vivoUltimo.t < 20 * 60e3) E.vivo = aplicarVivo(E, vivoUltimo);
   reales.clear();
 }
 
@@ -174,16 +182,24 @@ async function arrancar() {
   try { await cargarPrecios(); }
   catch (e) { pantallaMensaje('No se han podido leer los precios', String(e.message || e), arrancar); return; }
   pintar();
+  traerVivo().catch(() => {});
   if (!arrancar.vigilando) {
     arrancar.vigilando = true;
     prepararTirar();
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && P && Date.now() - cargadoEn > 60e3) recargar({ silencio: true });
+      if (document.visibilityState !== 'visible' || !P) return;
+      if (Date.now() - cargadoEn > 60e3) recargar({ silencio: true });
+      if (Date.now() - (vivoUltimo?.t || 0) > 45e3) traerVivo().catch(() => {});
     });
+    // con la bolsa abierta, cada minuto; con todo cerrado, cada diez
+    setInterval(() => {
+      if (document.visibilityState !== 'visible' || !P) return;
+      if (E.vivo?.abierto || Date.now() - (vivoUltimo?.t || 0) > 10 * 60e3) traerVivo().catch(() => {});
+    }, 60e3);
   }
 }
 
-async function recargar({ silencio = false } = {}) {
+async function recargar({ silencio = false, devolver = false } = {}) {
   try {
     let cambio = false;
     const buf = await bajar('datos/privado.bin');
@@ -200,25 +216,82 @@ async function recargar({ silencio = false } = {}) {
         }
       }
     }
+    if (cambio) firmaPrecios = '';
     if (await cargarPrecios()) cambio = true;
     cargadoEn = Date.now();
+    if (devolver) return cambio;
     if (cambio) { reales.clear(); pintar({ mismoScroll: true }); }
     const precios = E.t.length ? ` Precios del ${fecha(E.t[E.t.length - 1])}.` : '';
     if (!silencio) aviso(cambio ? `Actualizado.${precios}` : `Ya tienes lo último.${precios}`);
   } catch (e) {
+    if (devolver) throw e;
     if (!silencio) aviso('Sin conexión: ves los últimos datos guardados', { error: true });
   }
 }
+
+// ── Cotizaciones en directo (acciones), a través de la función de Vercel ──
+
+let vivoUltimo = null, pidiendoVivo = null, ultimoToque = 0;
+const huellaVivo = q => JSON.stringify(Object.entries(q?.cotizaciones || {}).map(([k, c]) => [k, c.precio, c.hora]));
+window.addEventListener('touchstart', () => { ultimoToque = Date.now(); }, { passive: true, capture: true });
+
+/** Pide el precio del momento de las acciones. Devuelve true si ha cambiado algo. */
+function traerVivo({ repintar = true } = {}) {
+  if (!P?.vivo || !E.t.length) return Promise.resolve(false);
+  if (pidiendoVivo) return pidiendoVivo;
+  pidiendoVivo = (async () => {
+    const { simbolos, monedas } = peticionVivo(E.activos);
+    if (!simbolos.length) return false;
+    const url = `${P.vivo.replace(/\/$/, '')}/api/cotizaciones?s=${encodeURIComponent(simbolos.join(','))}&fx=${monedas.join(',')}`;
+    const r = await fetch(url, { cache: 'no-store' });
+    if (!r.ok) throw new Error(`cotizaciones: ${r.status}`);
+    const q = await r.json();
+    const cambia = huellaVivo(q) !== huellaVivo(vivoUltimo);
+    vivoUltimo = q;
+    E.vivo = aplicarVivo(E, q);
+    E.vivo.t = q.t;
+    if (cambia) {
+      reales.clear();
+      // sin cambiar la pantalla debajo del dedo ni con una hoja abierta
+      if (repintar && Date.now() - ultimoToque > 3000 && !document.querySelector('.hoja-m-fondo')) pintar({ mismoScroll: true });
+    }
+    return cambia;
+  })().finally(() => { pidiendoVivo = null; });
+  return pidiendoVivo;
+}
+
+const horaCorta = s => new Date(s * 1000).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
 
 let recargando = null;
 function actualizarAhora() {
   if (recargando) return recargando;
   document.querySelectorAll('.boton-recargar').forEach(b => b.classList.add('girando'));
-  recargando = recargar().finally(() => {
+  recargando = (async () => {
+    let cambio = false, error = null;
+    try { cambio = await recargar({ silencio: true, devolver: true }); } catch (e) { error = e; }
+    try { if (await traerVivo({ repintar: false })) cambio = true; } catch (e) { error = error || e; }
+    if (cambio) pintar({ mismoScroll: true });
+    const partes = [];
+    if (E.vivo?.aplicadas) partes.push(`Acciones a las ${horaCorta(E.vivo.hora)}`);
+    const f = fechaFondos();
+    if (f) partes.push(`fondos del ${fecha(f)}`);
+    if (error && !partes.length) aviso('Sin conexión: ves los últimos datos guardados', { error: true });
+    else aviso(`${cambio ? 'Actualizado' : 'Ya tienes lo último'}. ${partes.join(', ')}.`.replace('. a', '. A'));
+  })().finally(() => {
     recargando = null;
     document.querySelectorAll('.boton-recargar').forEach(b => b.classList.remove('girando'));
   });
   return recargando;
+}
+
+/** Último día con valor liquidativo de los fondos (sin contar el día en directo). */
+function fechaFondos() {
+  let f = 0;
+  for (const a of E.activos) {
+    if (!a.p || a.tipo === 'stock') continue;
+    for (let i = a.p.length - 1; i >= 0; i--) if (a.p[i] > 0) { f = Math.max(f, E.t[i]); break; }
+  }
+  return f || null;
 }
 
 // tirar hacia abajo desde arriba del todo, como en las apps de iOS
@@ -362,11 +435,11 @@ function botonRecargar() {
     onclick: () => actualizarAhora() }, ic.recargar());
 }
 
-function barra({ atras = null, titulo = '', derecha = null }) {
+function barra({ atras = null, titulo = '', derecha = null, izquierda = null }) {
   const pequeno = el('div', { class: 'barra-titulo' }, titulo);
   const b = el('header', { class: 'barra-nav' },
     el('div', { class: 'barra-lado' }, atras ? el('button', { class: 'boton-atras', type: 'button', onclick: () => volver(atras.padre) },
-      ic.atras(), el('span', {}, atras.texto)) : null),
+      ic.atras(), el('span', {}, atras.texto)) : izquierda),
     pequeno,
     el('div', { class: 'barra-lado derecha' }, derecha));
   app.append(b);
@@ -425,7 +498,10 @@ function ventanaDe(id, R) {
   const v = id === 'RANGO' && E.rango ? calcularVentana(E.t, 'RANGO', E.rango) : calcularVentana(E.t, id === 'RANGO' ? '1A' : id);
   return R ? ventanaReal(v, R, E.t) : v;
 }
+const hoyMadrid = () => Date.parse(new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Madrid' }));
+
 function textoPeriodo(v) {
+  if (v.id === '1D') return E.t[v.eIdx] === hoyMadrid() ? 'hoy' : `el ${fecha(E.t[v.eIdx]).replace(/ \d{4}$/, '')}`;
   if (v.id === 'RANGO') return `del ${fecha(E.t[v.sIdx])} al ${fecha(v.hasta)}${v.recortada ? ' (desde la primera compra)' : ''}`;
   if (v.recortada) return `desde el ${fecha(E.t[v.sIdx + 1] ?? v.desde)}`;
   if (v.id === 'MAX') return 'desde el inicio';
@@ -433,23 +509,31 @@ function textoPeriodo(v) {
   return `en ${PERIODOS.find(p => p.id === v.id)?.largo || ''}`;
 }
 
+const textoHorizonte = v => textoPeriodo(v);
+
 function resumen(c) {
   const R = realDe(c);
   const p = serieDe(c);
   if (!p || !E.t.length) return { tipo: 'vacia' };
   const n = E.t.length - 1;
   const rent = id => metricas(p, E.t, ventanaDe(id, R), E.rf).rent;
-  const exD = extremos(p, calcularVentana(E.t, '1D'));
-  const v1 = ventanaDe('1A', R);
-  const ex1 = extremos(p, v1);
+  const vH = ventanaDe(E.horizonte, R);
+  const exH = extremos(p, vH);
+  // la línea: el horizonte elegido, y al menos dos semanas para que se vea algo
   const spark = [];
-  if (ex1) { let u = NaN; for (let i = ex1.b; i <= ex1.f; i++) { if (p[i] > 0) u = p[i]; spark.push(u); } }
+  if (exH) {
+    let desde = exH.b;
+    let sesiones = 0;
+    for (let i = exH.f; i > 0 && sesiones < 10; i--) { if (p[i] > 0) sesiones++; if (i < desde) desde = i; }
+    let u = NaN;
+    for (let i = Math.min(desde, exH.b); i <= exH.f; i++) { if (p[i] > 0) u = p[i]; spark.push(u); }
+  }
   return {
     tipo: R ? 'real' : 'modelo',
     valor: R ? R.valor[n] : null,
-    rDia: exD ? p[exD.f] / p[exD.b] - 1 : null,
-    gDia: R && exD ? gananciaPeriodo(R, exD.b, exD.f).ganancia : null,
-    fDia: exD ? E.t[exD.f] : null,
+    rH: exH ? p[exH.f] / p[exH.b] - 1 : null,
+    gH: R && exH ? gananciaPeriodo(R, exH.b, exH.f).ganancia : null,
+    textoH: exH ? textoHorizonte(vH, exH) : '',
     ytd: rent('YTD'), r1a: rent('1A'), inicio: rent('MAX'),
     spark,
   };
@@ -458,18 +542,40 @@ function resumen(c) {
 // ── Inicio ─────────────────────────────────────────────────────────────────
 
 function vistaInicio() {
-  const b = barra({ titulo: 'Carteras', derecha: [botonRecargar(), el('button', { class: 'boton-icono', type: 'button', 'aria-label': 'Ajustes', onclick: () => ir({ v: 'ajustes' }) }, ic.ajustes())] });
+  const b = barra({ titulo: 'Carteras', izquierda: selectorHorizonte(),
+    derecha: [botonRecargar(), el('button', { class: 'boton-icono', type: 'button', 'aria-label': 'Ajustes', onclick: () => ir({ v: 'ajustes' }) }, ic.ajustes())] });
   const p = pantalla();
   const titulo = el('h1', { class: 'titulo-grande' }, 'Carteras');
-  const ultimo = E.t[E.t.length - 1];
-  p.append(titulo, el('p', { class: 'subtitulo-grande' },
-    ultimo ? `Precios del ${fmtLarga.format(ultimo)}` : 'Sin precios todavía',
-    P.publicado ? `. Publicado ${cuando(P.publicado)}.` : '.'));
+  p.append(titulo, estadoDatos());
   b.vigilar(titulo);
   const lista = el('div', { class: 'lista-carteras' });
   p.append(lista);
   for (const c of E.carteras) lista.append(tarjeta(c));
   if (!E.carteras.length) p.append(vacio('No hay carteras', 'Crea una en la app del PC.'));
+}
+
+function selectorHorizonte() {
+  const actual = HORIZONTES.find(h => h[0] === E.horizonte) || HORIZONTES[0];
+  const sel = el('select', { 'aria-label': 'Horizonte de las carteras', onchange: e => {
+    E.horizonte = e.target.value; guardarLocal('m_horizonte', E.horizonte); pintar({ mismoScroll: true });
+  } }, ...HORIZONTES.map(([id, t]) => el('option', { value: id, selected: id === actual[0] }, t)));
+  return el('label', { class: 'selector-horizonte' }, el('span', {}, actual[1]), ic.abajo(), sel);
+}
+
+/** Debajo del título: de cuándo son los datos. */
+function estadoDatos() {
+  const ff = fechaFondos();
+  const partes = [];
+  if (E.vivo?.aplicadas) {
+    partes.push(el('span', { class: 'en-directo' }, el('i', { class: E.vivo.abierto ? 'abierto' : '' }),
+      `Acciones ${E.vivo.abierto ? 'en directo' : 'al cierre'}, ${horaCorta(E.vivo.hora)}`), '. ');
+    if (ff) partes.push(`Fondos del ${fmtLarga.format(ff)}. `);
+  } else {
+    const ultimo = E.t[E.t.length - 1];
+    partes.push(ultimo ? `Precios del ${fmtLarga.format(ultimo)}. ` : 'Sin precios todavía. ');
+  }
+  if (P.publicado) partes.push(`Publicado ${cuando(P.publicado)}.`);
+  return el('p', { class: 'subtitulo-grande' }, ...partes);
 }
 
 function tarjeta(c) {
@@ -481,18 +587,18 @@ function tarjeta(c) {
       el('p', { class: 'tarjeta-nota' }, 'Sin movimientos todavía'));
   }
   const lienzo = el('canvas', { class: 'tarjeta-mini', 'aria-hidden': 'true' });
-  const color = (s.spark.at(-1) ?? 0) >= (s.spark[0] ?? 0) ? css('--sube-marca') : css('--baja-marca');
+  const color = (s.rH ?? 0) >= 0 ? css('--sube-marca') : css('--baja-marca');
   const dato = (t, v) => el('div', { class: 'tarjeta-dato' }, el('span', {}, t), el('b', { class: `num ${signo(v)}` }, pct(v, 1)));
   const dia = s.tipo === 'real'
-    ? `${conSigno(s.gDia)} · ${pct(s.rDia)}`
-    : pct(s.rDia);
+    ? `${conSigno(s.gH)} · ${pct(s.rH)}`
+    : pct(s.rH);
   const b = el('button', { class: 'tarjeta', type: 'button', onclick: abrir },
     el('div', { class: 'tarjeta-cab' }, el('span', { class: 'tarjeta-nombre' }, c.nombre), ic.siguiente()),
     el('div', { class: 'tarjeta-cuerpo' },
       el('div', {},
         el('div', { class: 'tarjeta-valor num' }, s.tipo === 'real' ? dinero(s.valor, 'EUR') : pct(s.r1a)),
-        el('div', { class: `tarjeta-dia num ${signoV(s.rDia)}` }, dia,
-          el('span', { class: 'apagado' }, s.fDia ? ` el ${fecha(s.fDia).replace(/ \d{4}$/, '')}` : ''))),
+        el('div', { class: `tarjeta-dia num ${signoV(s.rH)}` }, dia,
+          el('span', { class: 'apagado' }, ` ${s.textoH}`))),
       lienzo),
     s.tipo === 'modelo' ? el('p', { class: 'tarjeta-nota' }, 'Cartera modelo, con pesos fijos: rentabilidad de 1 año') : null,
     el('div', { class: 'tarjeta-pie' }, dato('Este año', s.ytd), dato('1 año', s.r1a), dato('Desde el inicio', s.inicio)));
@@ -556,7 +662,13 @@ function hojaFechas(alAplicar) {
   document.body.append(fondo);
 }
 
-const formatoEjeBase = v => { const r = v / 100 - 1; return `${r > 0 ? '+' : ''}${Math.round(r * 100)} %`; };
+// con pasos pequeños (1 día, 1 semana) hacen falta decimales para no repetir «+0 %»
+const formatoEjeBase = (v, paso = 1) => {
+  const r = v - 100;
+  const dec = paso >= 1 ? 0 : paso >= 0.1 ? 1 : 2;
+  const t = Math.abs(r).toLocaleString('es-ES', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  return `${r > 0.00001 ? '+' : r < -0.00001 ? '−' : ''}${t} %`;
+};
 const formatoEjeEuros = v => (Math.abs(v) >= 1e6 ? `${(v / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 1 })} M€`
   : Math.abs(v) >= 1000 ? `${Math.round(v / 1000).toLocaleString('es-ES')} mil` : `${Math.round(v)} €`);
 
@@ -620,6 +732,8 @@ function vistaCartera(id) {
     const ref = refId ? E.porId.get(refId) : null;
     let baseRef = NaN;
     if (ref) for (let i = ex.b; i >= 0; i--) if (ref.p[i] > 0) { baseRef = ref.p[i]; break; }
+    // en 1 día, un fondo de referencia sin el valor de hoy daría un 0 % que no es verdad
+    if (ref && v.id === '1D' && !(ref.p[ex.f] > 0)) baseRef = NaN;
     const refEn = i => { if (!(baseRef > 0)) return NaN; for (let k = i; k >= 0; k--) if (ref.p[k] > 0) return 100 * ref.p[k] / baseRef; return NaN; };
 
     const colorCartera = css('--cartera');
@@ -921,18 +1035,23 @@ function vistaAjustes() {
   pant.append(titulo);
   b.vigilar(titulo);
   const fila = (t, ...dcha) => el('div', { class: 'fila-simple' }, el('span', {}, t), el('span', { class: 'fila-simple-dcha' }, ...dcha));
-  const ultimo = E.t[E.t.length - 1];
   const comprobar = el('button', { class: 'fila-accion', type: 'button', onclick: async () => {
     comprobar.disabled = true; comprobar.textContent = 'Comprobando…';
-    await recargar();
+    await actualizarAhora();
     comprobar.disabled = false; comprobar.textContent = 'Buscar datos nuevos';
   } }, 'Buscar datos nuevos');
+  const directo = !P.vivo ? el('span', { class: 'apagado' }, 'Sin activar')
+    : E.vivo?.aplicadas ? el('b', {}, `${E.vivo.abierto ? 'En directo' : 'Al cierre'}, ${horaCorta(E.vivo.hora)}`)
+    : el('span', { class: 'apagado' }, 'Activadas');
   pant.append(seccion('Datos', grupo(
-    fila('Precios hasta', el('b', {}, ultimo ? fecha(ultimo) : ND)),
+    fila('Acciones', directo),
+    fila('Fondos', el('b', {}, fechaFondos() ? fecha(fechaFondos()) : ND)),
     fila('Publicado desde el PC', el('b', {}, cuando(P.publicado) || ND)),
     fila('Carteras', el('b', {}, String(E.carteras.length))),
     comprobar),
-  el('p', { class: 'nota-m' }, 'Los precios se actualizan solos en internet cada día laborable, aunque el PC esté apagado. Las carteras y los movimientos llegan cuando los cambias en el PC.')));
+  el('p', { class: 'nota-m' }, P.vivo
+    ? 'Las acciones van con el precio del momento (Yahoo Finance, con el retraso de cada bolsa) y se renuevan cada minuto con la bolsa abierta. Los fondos tienen un solo valor al día: llega cada hora en cuanto Morningstar lo publica, aunque el PC esté apagado.'
+    : 'Para ver las acciones con el precio del momento, actívalo en la app del PC: Ajustes, iPhone, Cotizaciones en directo. Los fondos llegan cada hora en cuanto Morningstar los publica, aunque el PC esté apagado.')));
 
   const tema = leerLocal('apariencia', 'auto');
   pant.append(seccion('Apariencia', el('div', { class: 'tarjeta-seccion relleno' },

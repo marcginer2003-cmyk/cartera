@@ -4,8 +4,9 @@ name: Precios
 
 on:
   schedule:
-    - cron: "17 6 * * 2-6"    # por la mañana: valores liquidativos del día anterior
-    - cron: "43 18 * * 1-5"   # por la tarde: cierres de bolsa del día
+    - cron: "17 6-22 * * 1-5"   # cada hora de 7:17 a 23:17 (hora de Madrid en invierno)
+    - cron: "17 6 * * 6"        # sábado: los valores liquidativos del viernes
+    - cron: "17 9 * * 6"
   workflow_dispatch:
 
 permissions:

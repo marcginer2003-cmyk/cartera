@@ -334,3 +334,23 @@ button { cursor: pointer; touch-action: manipulation; }
   .hoja-m, .hoja-m-fondo { animation: none; }
   .boton-recargar.girando svg { animation-duration: 2s; }
 }
+
+/* ── Horizonte de la portada y directo ────────────────────────────────── */
+
+.selector-horizonte {
+  position: relative; display: inline-flex; align-items: center; gap: 3px; min-height: 44px; padding: 0 6px;
+  color: var(--acento); font-size: 17px; font-weight: 500;
+}
+.selector-horizonte svg { width: 16px; height: 16px; }
+.selector-horizonte select { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 16px; -webkit-appearance: none; appearance: none; }
+.en-directo { display: inline-flex; align-items: center; gap: 6px; color: var(--texto); font-weight: 500; }
+.en-directo i { width: 7px; height: 7px; border-radius: 50%; background: var(--texto-3); }
+.en-directo i.abierto { background: var(--sube-marca); animation: latir-m 2s ease-in-out infinite; }
+@keyframes latir-m { 50% { opacity: .35; } }
+
+/* los periodos de la cartera caben deslizando */
+.chips { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; margin-left: -4px; margin-right: -16px; padding-right: 16px; }
+.chips::-webkit-scrollbar { display: none; }
+.chips button { flex: 0 0 auto; min-width: 40px; padding: 7px 9px; }
+.chips .chip-fechas { flex: 0 0 40px; }
+@media (prefers-reduced-motion: reduce) { .en-directo i.abierto { animation: none; } }

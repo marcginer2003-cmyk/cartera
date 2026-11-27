@@ -67,7 +67,7 @@ export function graficoTactil(div, { series, formatoEje = v => String(v), base =
       g.strokeStyle = sep; g.lineWidth = 1; g.setLineDash([]);
       g.beginPath(); g.moveTo(0, y); g.lineTo(W - DER + 4, y); g.stroke();
       g.fillStyle = t2;
-      g.fillText(formatoEje(v), W - DER + 8, y);
+      g.fillText(formatoEje(v, p), W - DER + 8, y);
     }
     if (base != null) {
       const y = Math.round(Y(base)) + 0.5;
