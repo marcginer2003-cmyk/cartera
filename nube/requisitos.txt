@@ -1,0 +1,3 @@
+mstarpy==11.1.2
+cryptography>=42
+pandas>=2.0
