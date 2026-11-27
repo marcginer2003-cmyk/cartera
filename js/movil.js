@@ -1,5 +1,5 @@
 // Cartera en el iPhone. Solo para mirar: los datos los publica, cifrados, la app del PC.
-import { el, vaciar, poner, deIso, fecha, pct, num, dinero, signo, ok, ND, CATS, colorCat, tonoActivo, css, guardarLocal, leerLocal } from './util.js';
+import { el, vaciar, poner, deIso, fecha, fechaIso, pct, num, dinero, signo, ok, ND, CATS, colorCat, tonoActivo, css, guardarLocal, leerLocal, DIA } from './util.js';
 import { PERIODOS, calcularVentana, ventanaReal, metricas, extremos, serieCartera, carteraReal, posiciones, costesHasta, gananciaPeriodo } from './calc.js';
 import { aviso, bloqueAnalisis, tablaCalendario, segmentado } from './componentes.js';
 import { panelCostesExposicion } from './exposicion.js';
@@ -12,12 +12,14 @@ const fmtTit = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 4 });
 const fmtHora = new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit' });
 const fmtLarga = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', timeZone: 'UTC' });
 const app = document.getElementById('app');
+const aPeriodo = id => (id === 'RANGO' && !leerLocal('m_rango', null) ? '1A' : id);
 
 // El mismo estado que usan los componentes de la app del PC
 const E = {
   t: [], activos: [], porId: new Map(), carteras: [], divisas: {}, rf: 0, ajustes: {}, moneda: 'EUR',
-  periodo: leerLocal('m_periodo', '1A'),
-  periodoActivo: leerLocal('m_periodo_activo', '1A'),
+  periodo: aPeriodo(leerLocal('m_periodo', '1A')),
+  periodoActivo: aPeriodo(leerLocal('m_periodo_activo', '1A')),
+  rango: leerLocal('m_rango', null),          // fechas elegidas a mano: { desde, hasta }
   activa: null, nombreCartera: '', esReal: false, real: null, pCartera: null, movs: [],
 };
 const ctx = { aviso, actualizar() {}, ir() {}, repintar: () => pintar({ mismoScroll: true }) };
@@ -44,6 +46,8 @@ const ic = {
   atras: () => svg('<path d="M15 5l-7 7 7 7"/>', { ancho: 2.6 }),
   siguiente: () => svg('<path d="M9 5l7 7-7 7"/>', { ancho: 2.4 }),
   ajustes: () => svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>', { ancho: 1.7 }),
+  recargar: () => svg('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>', { ancho: 2.2 }),
+  calendario: () => svg('<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>', { ancho: 2 }),
   candado: () => svg('<rect x="5" y="11" width="14" height="9.5" rx="2.2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', { ancho: 1.8 }),
 };
 
@@ -172,8 +176,9 @@ async function arrancar() {
   pintar();
   if (!arrancar.vigilando) {
     arrancar.vigilando = true;
+    prepararTirar();
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && P && Date.now() - cargadoEn > 5 * 60e3) recargar({ silencio: true });
+      if (document.visibilityState === 'visible' && P && Date.now() - cargadoEn > 60e3) recargar({ silencio: true });
     });
   }
 }
@@ -198,10 +203,55 @@ async function recargar({ silencio = false } = {}) {
     if (await cargarPrecios()) cambio = true;
     cargadoEn = Date.now();
     if (cambio) { reales.clear(); pintar({ mismoScroll: true }); }
-    if (!silencio) aviso(cambio ? 'Datos actualizados' : 'Ya tienes lo último');
+    const precios = E.t.length ? ` Precios del ${fecha(E.t[E.t.length - 1])}.` : '';
+    if (!silencio) aviso(cambio ? `Actualizado.${precios}` : `Ya tienes lo último.${precios}`);
   } catch (e) {
     if (!silencio) aviso('Sin conexión: ves los últimos datos guardados', { error: true });
   }
+}
+
+let recargando = null;
+function actualizarAhora() {
+  if (recargando) return recargando;
+  document.querySelectorAll('.boton-recargar').forEach(b => b.classList.add('girando'));
+  recargando = recargar().finally(() => {
+    recargando = null;
+    document.querySelectorAll('.boton-recargar').forEach(b => b.classList.remove('girando'));
+  });
+  return recargando;
+}
+
+// tirar hacia abajo desde arriba del todo, como en las apps de iOS
+function prepararTirar() {
+  const tirador = el('div', { class: 'tirador', 'aria-hidden': 'true' }, ic.recargar());
+  document.body.append(tirador);
+  const UMBRAL = 75;
+  let tiro = null;
+  const soltar = () => { tirador.style.transform = ''; tirador.style.opacity = ''; tirador.classList.remove('listo'); };
+  window.addEventListener('touchstart', e => {
+    tiro = null;
+    if (!P || recargando || window.scrollY > 0 || e.touches.length !== 1) return;
+    if (e.target.closest('.lienzo-tactil, .hoja-m-fondo, .bloqueo, input, select, .tabla-contenedor')) return;
+    tiro = { y: e.touches[0].clientY, d: 0 };
+  }, { passive: true });
+  window.addEventListener('touchmove', e => {
+    if (!tiro) return;
+    tiro.d = e.touches[0].clientY - tiro.y;
+    if (tiro.d <= 0) { soltar(); return; }
+    const d = Math.min(tiro.d, 140);
+    tirador.style.transform = `translateY(${d * 0.55}px) rotate(${d * 2.4}deg)`;
+    tirador.style.opacity = String(Math.min(1, d / UMBRAL));
+    tirador.classList.toggle('listo', tiro.d >= UMBRAL);
+  }, { passive: true });
+  const fin = () => {
+    if (!tiro) return;
+    const listo = tiro.d >= UMBRAL;
+    tiro = null;
+    soltar();
+    if (listo) actualizarAhora();
+  };
+  window.addEventListener('touchend', fin, { passive: true });
+  window.addEventListener('touchcancel', () => { tiro = null; soltar(); }, { passive: true });
 }
 
 function registrarSW() {
@@ -307,6 +357,11 @@ function pintar({ mismoScroll = false, restaurar = false, entrada = false } = {}
 }
 
 /** Barra de arriba: botón de volver y el título pequeño, que aparece al subir el grande. */
+function botonRecargar() {
+  return el('button', { class: `boton-icono boton-recargar${recargando ? ' girando' : ''}`, type: 'button', 'aria-label': 'Buscar datos nuevos',
+    onclick: () => actualizarAhora() }, ic.recargar());
+}
+
 function barra({ atras = null, titulo = '', derecha = null }) {
   const pequeno = el('div', { class: 'barra-titulo' }, titulo);
   const b = el('header', { class: 'barra-nav' },
@@ -344,7 +399,13 @@ function cuando(iso) {
   if (mismo(d, ayer)) return `ayer a las ${fmtHora.format(d)}`;
   return `el ${fecha(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))}`;
 }
-const conSigno = (v, dec = 0) => (ok(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${dinero(Math.abs(v), 'EUR', dec)}` : ND);
+const conSigno = (v, dec = 0) => {
+  if (!ok(v)) return ND;
+  const r = Math.round(v * 10 ** dec) / 10 ** dec;
+  return `${r > 0 ? '+' : r < 0 ? '−' : ''}${dinero(Math.abs(r), 'EUR', dec)}`;
+};
+// sin color para cambios que se redondean a cero
+const signoV = (v, umbral = 5e-5) => (ok(v) && Math.abs(v) >= umbral ? signo(v) : '');
 const pctSin = (v, dec = 1) => pct(v, dec).replace('+', '');
 
 // ── Cálculos por cartera ───────────────────────────────────────────────────
@@ -361,10 +422,11 @@ function serieDe(c) {
   return serieCartera(E.activos, c.pesos || {}, E.t.length);
 }
 function ventanaDe(id, R) {
-  const v = calcularVentana(E.t, id);
+  const v = id === 'RANGO' && E.rango ? calcularVentana(E.t, 'RANGO', E.rango) : calcularVentana(E.t, id === 'RANGO' ? '1A' : id);
   return R ? ventanaReal(v, R, E.t) : v;
 }
 function textoPeriodo(v) {
+  if (v.id === 'RANGO') return `del ${fecha(E.t[v.sIdx])} al ${fecha(v.hasta)}${v.recortada ? ' (desde la primera compra)' : ''}`;
   if (v.recortada) return `desde el ${fecha(E.t[v.sIdx + 1] ?? v.desde)}`;
   if (v.id === 'MAX') return 'desde el inicio';
   if (v.id === 'YTD') return 'en lo que va de año';
@@ -396,7 +458,7 @@ function resumen(c) {
 // ── Inicio ─────────────────────────────────────────────────────────────────
 
 function vistaInicio() {
-  const b = barra({ titulo: 'Carteras', derecha: el('button', { class: 'boton-icono', type: 'button', 'aria-label': 'Ajustes', onclick: () => ir({ v: 'ajustes' }) }, ic.ajustes()) });
+  const b = barra({ titulo: 'Carteras', derecha: [botonRecargar(), el('button', { class: 'boton-icono', type: 'button', 'aria-label': 'Ajustes', onclick: () => ir({ v: 'ajustes' }) }, ic.ajustes())] });
   const p = pantalla();
   const titulo = el('h1', { class: 'titulo-grande' }, 'Carteras');
   const ultimo = E.t[E.t.length - 1];
@@ -429,7 +491,7 @@ function tarjeta(c) {
     el('div', { class: 'tarjeta-cuerpo' },
       el('div', {},
         el('div', { class: 'tarjeta-valor num' }, s.tipo === 'real' ? dinero(s.valor, 'EUR') : pct(s.r1a)),
-        el('div', { class: `tarjeta-dia num ${signo(s.rDia)}` }, dia,
+        el('div', { class: `tarjeta-dia num ${signoV(s.rDia)}` }, dia,
           el('span', { class: 'apagado' }, s.fDia ? ` el ${fecha(s.fDia).replace(/ \d{4}$/, '')}` : ''))),
       lienzo),
     s.tipo === 'modelo' ? el('p', { class: 'tarjeta-nota' }, 'Cartera modelo, con pesos fijos: rentabilidad de 1 año') : null,
@@ -442,13 +504,56 @@ function tarjeta(c) {
 
 function chipsPeriodo(actual, alCambiar) {
   const raiz = el('div', { class: 'chips', role: 'group', 'aria-label': 'Periodo' });
+  const marcar = b => { for (const x of raiz.children) x.setAttribute('aria-pressed', String(x === b)); };
   for (const id of PERIODOS_M) {
     const p = PERIODOS.find(x => x.id === id);
     const b = el('button', { type: 'button', 'aria-pressed': String(id === actual), 'aria-label': p.largo,
-      onclick: () => { for (const x of raiz.children) x.setAttribute('aria-pressed', String(x === b)); alCambiar(id); } }, p.corto);
+      onclick: () => { marcar(b); alCambiar(id); } }, p.corto);
     raiz.append(b);
   }
+  const fechas = el('button', { type: 'button', class: 'chip-fechas', 'aria-pressed': String(actual === 'RANGO' && !!E.rango), 'aria-label': 'Elegir fechas',
+    onclick: () => hojaFechas(() => { marcar(fechas); alCambiar('RANGO'); }) }, ic.calendario());
+  raiz.append(fechas);
   return raiz;
+}
+
+/** Hoja de abajo para elegir desde y hasta qué día ver la rentabilidad. */
+function hojaFechas(alAplicar) {
+  const n = E.t.length - 1;
+  const min = fechaIso(E.t[0]), max = fechaIso(E.t[n]);
+  const fin = E.t[n];
+  const r = E.rango || { desde: calcularVentana(E.t, '1A').desde, hasta: fin };
+  const desde = el('input', { type: 'date', class: 'campo-fecha', min, max, value: fechaIso(Math.max(r.desde, E.t[0])) });
+  const hasta = el('input', { type: 'date', class: 'campo-fecha', min, max, value: fechaIso(Math.min(r.hasta, fin)) });
+  const año = new Date(fin).getUTCFullYear(), mes = new Date(fin).getUTCMonth();
+  const atajo = (texto, d, h) => el('button', { type: 'button', class: 'atajo-m', onclick: () => { desde.value = fechaIso(d); hasta.value = fechaIso(h); } }, texto);
+  const nombreMes = m => new Intl.DateTimeFormat('es-ES', { month: 'long', timeZone: 'UTC' }).format(Date.UTC(2000, m, 15));
+  const cerrar = () => { fondo.classList.add('saliendo'); setTimeout(() => fondo.remove(), 200); };
+  const error = el('p', { class: 'error-bloqueo', role: 'alert' });
+  const fondo = el('div', { class: 'hoja-m-fondo', onclick: e => { if (e.target === fondo) cerrar(); } },
+    el('div', { class: 'hoja-m', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Elegir fechas' },
+      el('div', { class: 'asa', 'aria-hidden': 'true' }),
+      el('h2', {}, 'Elegir fechas'),
+      el('div', { class: 'campos-fecha' },
+        el('label', {}, el('span', {}, 'Desde el cierre del'), desde),
+        el('label', {}, el('span', {}, 'Hasta el cierre del'), hasta)),
+      el('div', { class: 'atajos-m' },
+        atajo(`Este mes`, Date.UTC(año, mes, 0), fin),
+        atajo(`${nombreMes((mes + 11) % 12)}`, Date.UTC(año, mes - 1, 0), Date.UTC(año, mes, 0)),
+        atajo('Este año', Date.UTC(año - 1, 11, 31), fin),
+        atajo(String(año - 1), Date.UTC(año - 2, 11, 31), Date.UTC(año - 1, 11, 31)),
+        atajo(String(año - 2), Date.UTC(año - 3, 11, 31), Date.UTC(año - 2, 11, 31))),
+      error,
+      el('button', { class: 'boton-grande', type: 'button', onclick: () => {
+        const d = deIso(desde.value), h = deIso(hasta.value);
+        if (!(d < h)) { error.textContent = 'La primera fecha tiene que ser anterior a la segunda.'; return; }
+        E.rango = { desde: d, hasta: h };
+        guardarLocal('m_rango', E.rango);
+        cerrar();
+        alAplicar();
+      } }, 'Ver este periodo'),
+      el('button', { class: 'boton-texto-m', type: 'button', onclick: cerrar }, 'Cancelar')));
+  document.body.append(fondo);
 }
 
 const formatoEjeBase = v => { const r = v / 100 - 1; return `${r > 0 ? '+' : ''}${Math.round(r * 100)} %`; };
@@ -462,7 +567,7 @@ function vistaCartera(id) {
   const p = serieDe(c);
   Object.assign(E, { activa: c.id, nombreCartera: c.nombre, esReal: !!R, real: R, pCartera: p, movs: c.movimientos || [] });
 
-  const b = barra({ atras: { texto: 'Carteras', padre: {} }, titulo: c.nombre });
+  const b = barra({ atras: { texto: 'Carteras', padre: {} }, titulo: c.nombre, derecha: botonRecargar() });
   const pant = pantalla();
   const titulo = el('h1', { class: 'titulo-grande' }, c.nombre);
   pant.append(titulo);
@@ -551,10 +656,20 @@ function vistaCartera(id) {
     limpiezas.push(fin);
 
     const stat = (t, valor, cls = '') => el('div', {}, el('dt', {}, t), el('dd', { class: `num ${cls}` }, valor));
+    const rEnd = p[ex.f] / p[ex.b] - 1;
+    const rRef = ref && baseRef > 0 ? refEn(ex.f) / 100 - 1 : null;
+    const dias = (E.t[ex.f] - E.t[ex.b]) / DIA;
+    const anualRef = ok(rRef) && dias >= 360 && rRef > -1 ? Math.pow(1 + rRef, 365.25 / dias) - 1 : null;
+    const dif = ok(rRef) ? (rEnd - rRef) * 100 : null;
     poner(zonaStats,
       stat('Rentabilidad', pct(m.rent), signo(m.rent)),
       R ? stat('Ganancia', g ? conSigno(g.ganancia) : ND, g ? signo(g.ganancia) : '') : stat('Mejor día', pct(m.mejor), 'sube'),
       stat('Anualizada', ok(m.anual) ? pct(m.anual) : 'menos de 1 año', ok(m.anual) ? signo(m.anual) : 'apagado'),
+      ...(ok(rRef) ? [
+        stat('Referencia', pct(rRef), signo(rRef)),
+        stat('Diferencia', `${dif > 0 ? '+' : dif < 0 ? '−' : ''}${Math.abs(dif).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} pp`, signo(dif)),
+        stat('Ref. anualizada', ok(anualRef) ? pct(anualRef) : 'menos de 1 año', ok(anualRef) ? signo(anualRef) : 'apagado'),
+      ] : []),
       stat('Volatilidad', pctSin(m.vol)),
       stat('Máxima caída', pct(m.mdd), ok(m.mdd) && m.mdd < 0 ? 'baja' : ''),
       stat('Sharpe', num(m.sharpe)));
@@ -725,7 +840,7 @@ function vistaActivo(id, cid) {
   const c = cid ? E.carteras.find(x => x.id === cid) : null;
   const atras = c ? { texto: c.nombre, padre: { v: 'cartera', c: c.id } } : { texto: 'Carteras', padre: {} };
   if (!a) { volver(atras.padre); return; }
-  const b = barra({ atras, titulo: a.nombre });
+  const b = barra({ atras, titulo: a.nombre, derecha: botonRecargar() });
   const pant = pantalla();
   const titulo = el('h1', { class: 'titulo-grande largo' }, a.nombre);
   pant.append(titulo, el('div', { class: 'meta-activo' },
@@ -745,7 +860,7 @@ function vistaActivo(id, cid) {
   function pintarPeriodo() {
     limpiezas.filter(f => f.grafico).forEach(f => f());
     vaciar(zonaGrafico);
-    const v = calcularVentana(E.t, E.periodoActivo);
+    const v = ventanaDe(E.periodoActivo, null);
     const ex = extremos(a.p, v);
     if (!ex) { vaciar(zonaHero).append(vacio('Sin datos en este periodo', 'Prueba con uno más largo.')); return; }
     const m = metricas(a.p, E.t, v, E.rf);
