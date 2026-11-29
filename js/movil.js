@@ -1,5 +1,5 @@
 // Cartera en el iPhone. Solo para mirar: los datos los publica, cifrados, la app del PC.
-import { el, vaciar, poner, deIso, fecha, fechaIso, pct, num, dinero, signo, ok, ND, CATS, colorCat, tonoActivo, css, guardarLocal, leerLocal, DIA } from './util.js';
+import { el, vaciar, poner, deIso, fecha, fechaIso, pct, num, dinero, signo, ok, ND, CATS, colorCat, tonoActivo, css, guardarLocal, leerLocal, DIA, entradasYSalidas } from './util.js';
 import { PERIODOS, calcularVentana, ventanaReal, metricas, extremos, serieCartera, carteraReal, posiciones, costesHasta, gananciaPeriodo } from './calc.js';
 import { aviso, bloqueAnalisis, tablaCalendario, segmentado } from './componentes.js';
 import { panelCostesExposicion } from './exposicion.js';
@@ -967,9 +967,41 @@ function vistaActivo(id, cid) {
 
   const zonaHero = el('div', { class: 'hero-m' });
   const zonaGrafico = el('div', { class: 'grafico-m' });
-  pant.append(zonaHero, zonaGrafico, chipsPeriodo(E.periodoActivo, idp => { E.periodoActivo = idp; guardarLocal('m_periodo_activo', idp); pintarPeriodo(); }));
+  const zonaLeyenda = el('div', { class: 'leyenda-movs-m' });
+  if (entradasYSalidas(E, id).length) zonaHero.classList.add('con-movs');   // sitio para la compra bajo el dedo, sin saltos
+  pant.append(zonaHero, zonaGrafico, zonaLeyenda, chipsPeriodo(E.periodoActivo, idp => { E.periodoActivo = idp; guardarLocal('m_periodo_activo', idp); pintarPeriodo(); }));
   const moneda = (a.moneda || 'EUR').toUpperCase();
   const precio = v => (moneda.length === 3 && moneda !== 'GBX' ? dinero(v, moneda, 2) : `${num(v)} ${moneda}`);
+  // compras y ventas de este activo en cada cartera; tocando el nombre se ocultan o se ven
+  const movsTodas = entradasYSalidas(E, id);
+  let ocultas = new Set(leerLocal('m_marcas_ocultas', []));
+  let ultimoPrecio = NaN;
+  for (let k = a.p.length - 1; k >= 0; k--) if (a.p[k] > 0) { ultimoPrecio = a.p[k]; break; }
+  // dos líneas fijas, para que nada salte mientras se desliza el dedo
+  const lineasMov = (m, mas) => {
+    const desde = ultimoPrecio / a.p[m.i] - 1;
+    return [
+      el('div', { class: 'hero-mov' },
+        el('i', { class: m.tipo === 'venta' ? 'aro' : '', style: m.tipo === 'venta' ? { borderColor: m.color } : { background: m.color } }),
+        el('span', {}, el('b', {}, m.cartera.nombre), ` ${m.tipo === 'venta' ? 'vendió' : 'compró'} `,
+          m.importe ? dinero(m.importe, 'EUR') : `${fmtTit.format(m.titulos)} tít.`, el('span', { class: 'apagado' }, ` el ${fecha(m.t)}`))),
+      el('div', { class: 'hero-ref num' }, el('b', { class: signo(desde) }, pct(desde)), ` ${m.tipo === 'venta' ? 'desde la venta' : 'desde entonces'}`,
+        mas ? ` · y ${mas} más por aquí` : ''),
+    ];
+  };
+  function pintarLeyenda() {
+    vaciar(zonaLeyenda);
+    if (!movsTodas.length) return;
+    const porCartera = new Map();
+    for (const m of movsTodas) {
+      const x = porCartera.get(m.cartera.id) || { c: m.cartera, color: m.color, n: 0 };
+      x.n++; porCartera.set(m.cartera.id, x);
+    }
+    zonaLeyenda.append(...[...porCartera.values()].map(x => el('button', { type: 'button', class: 'chip-cartera', 'aria-pressed': String(!ocultas.has(x.c.id)),
+      onclick: () => { if (ocultas.has(x.c.id)) ocultas.delete(x.c.id); else ocultas.add(x.c.id); guardarLocal('m_marcas_ocultas', [...ocultas]); pintarPeriodo(); } },
+    el('i', { style: { background: x.color } }), x.c.nombre)),
+    el('span', { class: 'clave-movs' }, el('i', {}), 'compra', el('i', { class: 'aro' }), 'venta'));
+  }
 
   function pintarPeriodo() {
     limpiezas.filter(f => f.grafico).forEach(f => f());
@@ -981,18 +1013,23 @@ function vistaActivo(id, cid) {
     const idx = [];
     for (let i = ex.b; i <= ex.f; i++) if (a.p[i] > 0) idx.push(i);
     const color = m.rent >= 0 ? css('--sube-marca') : css('--baja-marca');
-    const heroEn = k => {
+    const marcas = movsTodas.filter(x => !ocultas.has(x.cartera.id));
+    const heroEn = (k, bajoDedo = []) => {
       const i = k == null ? ex.f : idx[k];
       const r = a.p[i] / a.p[ex.b] - 1;
       poner(vaciar(zonaHero),
         el('div', { class: `hero-valor num ${signo(r)}` }, pct(r)),
         el('div', { class: 'hero-variacion num' }, `${precio(a.p[i])} `,
           el('span', { class: 'apagado' }, k == null ? textoPeriodo(v) : `el ${fecha(E.t[i])}`)),
-        k == null && ok(m.anual) ? el('div', { class: 'hero-ref num' }, `${pct(m.anual)} al año · volatilidad ${pctSin(m.vol)}`) : null);
+        bajoDedo.length ? lineasMov(bajoDedo[0], bajoDedo.length - 1)
+          : k == null ? [
+            ok(m.anual) ? el('div', { class: 'hero-ref num' }, `${pct(m.anual)} al año · volatilidad ${pctSin(m.vol)}`) : null,
+            marcas.length ? el('div', { class: 'hero-ref' }, 'Desliza por los puntos para ver cada compra y venta') : null] : null);
     };
     heroEn(null);
+    pintarLeyenda();
     const gr = graficoTactil(zonaGrafico, { series: [{ t: idx.map(i => E.t[i]), y: idx.map(i => 100 * a.p[i] / a.p[ex.b]), color, ancho: 2.2, area: true }],
-      base: 100, formatoEje: formatoEjeBase, alMover: heroEn, alto: 210 });
+      base: 100, formatoEje: formatoEjeBase, alMover: heroEn, alto: 210, marcas });
     const fin = () => gr.destruir(); fin.grafico = true;
     limpiezas.push(fin);
   }

@@ -1,5 +1,5 @@
 // Piezas reutilizables: control segmentado, selector de activos, hoja, avisos
-import { el, vaciar, poner, icono, CATS, colorCat, pct, num, fecha, fechaDMA, signo, ok, ND, debounce, tinte, guardarLocal, leerLocal, css } from './util.js';
+import { el, vaciar, poner, icono, CATS, colorCat, pct, num, fecha, fechaDMA, signo, ok, ND, debounce, tinte, guardarLocal, leerLocal, css, dinero, entradasYSalidas } from './util.js';
 import { PERIODOS, calcularVentana, metricas, serieBase100, calendario, ratios, rentPorPeriodos } from './calc.js';
 import * as G from './graficos.js';
 
@@ -323,10 +323,13 @@ export function abrirDetalle(E, id) {
 
   const zonaHero = el('div');
   const zonaGrafico = el('div', { class: 'grafico medio' });
+  const zonaLeyenda = el('div', { class: 'leyenda-movs' });
+  // compras y ventas de este activo: de todas las carteras, o solo de la que se presenta
+  const marcasTodas = esCartera ? [] : entradasYSalidas(E, id, E.presentacion ? E.carteras.filter(c => c.id === E.activa) : E.carteras);
   const control = segmentado(PERIODOS.map(p => ({ id: p.id, texto: p.corto, titulo: p.largo })), periodoHoja,
     id2 => { periodoHoja = id2; pintar(); }, { pequeno: true, etiqueta: 'Periodo del detalle' });
 
-  cuerpo.append(el('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: '16px', flexWrap: 'wrap', margin: '10px 0 6px' } }, zonaHero, control), zonaGrafico);
+  cuerpo.append(el('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: '16px', flexWrap: 'wrap', margin: '10px 0 6px' } }, zonaHero, control), zonaGrafico, zonaLeyenda);
 
   // Ratios y rentabilidad por periodos y por años, frente a una referencia
   cuerpo.append(bloqueAnalisis(E, a.p, { refPorDefecto: E.carteras?.find(c => c.id === E.activa)?.referencia, mismo: id }));
@@ -352,11 +355,61 @@ export function abrirDetalle(E, id) {
     if (!datos || datos.length < 2) return;
     const color = m.rent >= 0 ? getComputedStyle(document.documentElement).getPropertyValue('--sube-marca').trim()
       : getComputedStyle(document.documentElement).getPropertyValue('--baja-marca').trim();
+    const marcas = marcasDelGrafico(E, a, marcasTodas, datos);
     grafico = G.lineas(zonaGrafico, [{ id: a.id, nombre: a.nombre, color, datos, area: true }],
-      { modo: 'base', referencia: 100, dias: v.dias, aislado: true });
+      { modo: 'base', referencia: 100, dias: v.dias, aislado: true, marcas });
+    pintarLeyendaMovs(zonaLeyenda, E, marcasTodas, marcas);
   }
   fondo.hidden = false;
   pintar();
+}
+
+// ── Compras y ventas sobre el gráfico de un activo ────────────────────────
+
+const escHtml = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmtTitulos = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 4 });
+
+/** Las marcas que caen dentro del tramo dibujado, con su texto para el tooltip. */
+export function marcasDelGrafico(E, a, todas, datos) {
+  if (!todas.length || !datos?.length) return [];
+  const valor = new Map(datos.map(d => [d[0], d[1]]));
+  const t0 = datos[0][0], t1 = datos[datos.length - 1][0];
+  let ultimo = NaN;
+  for (let k = a.p.length - 1; k >= 0; k--) if (a.p[k] > 0) { ultimo = a.p[k]; break; }
+  const moneda = (a.moneda || 'EUR').toUpperCase();
+  const T = { texto2: css('--texto-2') };
+  return todas.filter(m => m.t >= t0 && m.t <= t1 && valor.has(m.t)).map(m => {
+    const desde = ultimo / a.p[m.i] - 1;
+    const punto = m.tipo === 'venta'
+      ? `border:2.5px solid ${m.color};box-sizing:border-box`
+      : `background:${m.color}`;
+    const precio = m.precio > 0 ? ` a ${m.precio.toLocaleString('es-ES', { maximumFractionDigits: 4 })}${moneda === 'EUR' ? ' €' : ` ${escHtml(moneda)}`}` : '';
+    const html = `<div style="display:flex;align-items:center;gap:8px;line-height:1.5">
+        <span style="width:9px;height:9px;border-radius:50%;${punto};flex:none"></span>
+        <span><b>${escHtml(m.cartera.nombre)}</b> ${m.tipo === 'venta' ? 'vendió' : 'compró'} ${fmtTitulos.format(m.titulos)} tít.${precio}${m.importe ? ` · ${dinero(m.importe, 'EUR')}` : ''}</span>
+      </div>
+      <div style="color:${T.texto2};padding-left:17px;line-height:1.5">${m.tipo === 'venta' ? 'Desde la venta' : 'Desde entonces'}: <b style="color:${desde >= 0 ? css('--sube') : css('--baja')}">${pct(desde)}</b></div>`;
+    return { t: m.t, v: valor.get(m.t), color: m.color, tipo: m.tipo, html };
+  });
+}
+
+/** Debajo del gráfico: qué color es cada cartera y cuántas entradas y salidas se ven. */
+export function pintarLeyendaMovs(zona, E, todas, visibles) {
+  vaciar(zona);
+  if (!todas.length) return;
+  const porCartera = new Map();
+  for (const m of todas) {
+    const x = porCartera.get(m.cartera.id) || { c: m.cartera, color: m.color, compras: 0, ventas: 0 };
+    x[m.tipo === 'venta' ? 'ventas' : 'compras']++;
+    porCartera.set(m.cartera.id, x);
+  }
+  const fuera = todas.length - visibles.length;
+  zona.append(
+    ...[...porCartera.values()].map(x => el('span', { class: 'leyenda-mov' },
+      el('i', { style: { background: x.color } }), x.c.nombre,
+      el('small', {}, [x.compras ? `${x.compras} compra${x.compras > 1 ? 's' : ''}` : '', x.ventas ? `${x.ventas} venta${x.ventas > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ')))),
+    el('span', { class: 'leyenda-mov apagada' }, el('i', { class: 'lleno' }), 'compra', el('i', { class: 'aro' }), 'venta'),
+    ...(fuera > 0 ? [el('span', { class: 'leyenda-mov apagada' }, `${fuera} fuera de este periodo`)] : []));
 }
 
 export function celdaPct(v, conSigno = false, estilo = null) {

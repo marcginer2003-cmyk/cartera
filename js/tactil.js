@@ -19,7 +19,7 @@ function ultimoMenorIgual(t, x) {
  * formatoEje(v) para las etiquetas de la derecha; base: línea de puntos (100 = sin cambio).
  * alMover(k) recibe la posición dentro de la primera serie, o null al soltar.
  */
-export function graficoTactil(div, { series, formatoEje = v => String(v), base = null, alMover = () => {}, alto = 210 }) {
+export function graficoTactil(div, { series, formatoEje = v => String(v), base = null, alMover = () => {}, alto = 210, marcas = [] }) {
   const lienzo = document.createElement('canvas');
   lienzo.className = 'lienzo-tactil';
   lienzo.style.height = `${alto}px`;
@@ -105,6 +105,18 @@ export function graficoTactil(div, { series, formatoEje = v => String(v), base =
       }
     }
 
+    // compras (punto relleno) y ventas (aro), en el color de cada cartera
+    const fondo = css('--fondo');
+    for (const m of marcas) {
+      if (m.t < t0 || m.t > t1) continue;
+      const k = ultimoMenorIgual(pri.t, m.t);
+      const v = pri.y[k];
+      if (!Number.isFinite(v)) continue;
+      g.beginPath(); g.arc(X(pri.t[k]), Y(v), m.tipo === 'venta' ? 4.5 : 4.2, 0, 2 * Math.PI);
+      if (m.tipo === 'venta') { g.fillStyle = fondo; g.fill(); g.lineWidth = 2.4; g.strokeStyle = m.color; g.stroke(); }
+      else { g.fillStyle = m.color; g.fill(); g.lineWidth = 1.5; g.strokeStyle = fondo; g.stroke(); }
+    }
+
     if (toque != null) {
       const tt = pri.t[toque];
       const x = Math.round(X(tt)) + 0.5;
@@ -130,9 +142,14 @@ export function graficoTactil(div, { series, formatoEje = v => String(v), base =
     while (k > 0 && !Number.isFinite(pri.y[k])) k--;
     return k;
   };
+  const cerca = k => {
+    if (!marcas.length) return [];
+    const x = X(pri.t[k]);
+    return marcas.filter(m => m.t >= t0 && m.t <= t1 && Math.abs(X(m.t) - x) <= 5);
+  };
   const mover = e => {
     const k = indiceEn(e.clientX);
-    if (k !== toque) { toque = k; dibujar(); alMover(k); }
+    if (k !== toque) { toque = k; dibujar(); alMover(k, cerca(k)); }
   };
   const soltar = () => { activo = false; if (toque != null) { toque = null; dibujar(); alMover(null); } };
   lienzo.addEventListener('pointerdown', e => { activo = true; mover(e); });

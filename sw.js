@@ -1,6 +1,6 @@
 // Guarda la app en el iPhone para que se abra al momento y también sin conexión.
 // VERSION la pone la app del PC al publicar: si cambia el código, el iPhone lo renueva.
-const VERSION = '638610ce2c9c';
+const VERSION = '11bf46cbca59';
 const CACHE_APP = `cartera-app-${VERSION}`;
 const CACHE_DATOS = 'cartera-datos';
 const APP = [

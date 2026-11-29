@@ -101,7 +101,7 @@ export function lineas(div, series, opciones = {}) {
         if (!params.length) return '';
         const t = params[0].value[0];
         const filas = params
-          .filter(p => ok(p.value[1]))
+          .filter(p => p.seriesId !== 'marcas' && ok(p.value[1]))
           .sort((a, b) => b.value[1] - a.value[1]);
         let lista = filas;
         let resto = 0;
@@ -117,7 +117,13 @@ export function lineas(div, series, opciones = {}) {
                <span style="font-weight:650;font-variant-numeric:tabular-nums;min-width:64px;text-align:right">${formatoValor(p.value[1])}</span>
                <span style="color:${T.texto2};max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.seriesName)}</span>
              </div>`).join('');
-        return `<div style="color:${T.texto2};margin-bottom:4px">${fecha(t)}</div>${html}`;
+        // con años de datos cada píxel son varios días: valen las marcas que caen bajo el ratón
+        const datos0 = series[0]?.datos || [];
+        const margen = Math.max(0.5 * DIA, ((datos0[datos0.length - 1]?.[0] ?? 0) - (datos0[0]?.[0] ?? 0)) / 220);
+        const delDia = (opciones.marcas || []).filter(m => Math.abs(m.t - t) <= margen)
+          .map(m => (m.t === t ? m.html : m.html.replace('<b>', `<span style="color:${T.texto2}">${fecha(m.t)}</span> <b>`)));
+        const movs = delDia.length ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid ${T.sep}">${delDia.join('')}</div>` : '';
+        return `<div style="color:${T.texto2};margin-bottom:4px">${fecha(t)}</div>${html}${movs}`;
       },
     },
     series: series.map((s, i) => ({
@@ -152,7 +158,22 @@ export function lineas(div, series, opciones = {}) {
         label: { show: false },
         data: [{ yAxis: opciones.referencia }],
       } : undefined,
-    })),
+    })).concat(opciones.marcas?.length ? [{
+      // compras (punto relleno) y ventas (aro) de cada cartera, en su color
+      id: 'marcas',
+      name: 'Compras y ventas',
+      type: 'scatter',
+      z: 6,
+      symbol: 'circle',
+      symbolSize: m => (m[2] === 'venta' ? 10 : 9),
+      data: opciones.marcas.map(m => ({
+        value: [m.t, m.v, m.tipo],
+        itemStyle: m.tipo === 'venta'
+          ? { color: T.sup, borderColor: m.color, borderWidth: 2.6 }
+          : { color: m.color, borderColor: T.sup, borderWidth: 1.6 },
+      })),
+      emphasis: { scale: 1.5 },
+    }] : []),
   });
   return g;
 }

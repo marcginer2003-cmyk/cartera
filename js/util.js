@@ -73,6 +73,36 @@ export const CAT_CORTA = { 'Renta Variable': 'RV', 'Mixto': 'MX', 'Renta Fija': 
 const CAT_VAR = { 'Renta Variable': '--cat-rv', 'Mixto': '--cat-mx', 'Renta Fija': '--cat-rf', 'Acciones': '--cat-ac', 'Otros': '--cat-ot' };
 
 export const css = nombre => getComputedStyle(document.documentElement).getPropertyValue(nombre).trim();
+
+// Color de cada cartera (por su orden): el mismo en Todas las carteras y en los puntos de compra y venta
+const PALETA_CARTERAS = ['--cat-rv', '--cat-ac', '--cat-mx', '--cat-rf'];
+const MAS_CARTERAS = ['#D6336C', '#5856D6', '#A2845E', '#30B0C7', '#8E8E93'];
+export function colorCartera(E, c) {
+  const i = Math.max(0, (E.carteras || []).findIndex(x => x.id === (c?.id ?? c)));
+  return i < PALETA_CARTERAS.length ? css(PALETA_CARTERAS[i]) : MAS_CARTERAS[(i - PALETA_CARTERAS.length) % MAS_CARTERAS.length];
+}
+
+/**
+ * Compras y ventas de un activo en las carteras indicadas (todas si no se dice),
+ * colocadas en el día del eje de precios en que ocurrieron (o el anterior con dato).
+ */
+export function entradasYSalidas(E, id, carteras = E.carteras || []) {
+  const a = E.porId?.get(id);
+  if (!a?.p) return [];
+  const out = [];
+  for (const c of carteras) {
+    const color = colorCartera(E, c);
+    for (const m of c.movimientos || []) {
+      if (m.activo !== id || (m.tipo !== 'compra' && m.tipo !== 'venta')) continue;
+      const dia = deIso(m.fecha);
+      let i = ultimoHasta(E.t, dia);
+      while (i > 0 && !(a.p[i] > 0)) i--;
+      if (i < 0 || !(a.p[i] > 0)) continue;
+      out.push({ i, t: E.t[i], fecha: dia, cartera: c, color, tipo: m.tipo, titulos: +m.titulos || 0, precio: +m.precio || 0, importe: +m.importe || 0 });
+    }
+  }
+  return out.sort((x, y) => x.t - y.t);
+}
 export const colorCat = cat => css(CAT_VAR[cat] || '--cat-ot');
 export const esOscuro = () => getComputedStyle(document.documentElement).colorScheme === 'dark';
 
