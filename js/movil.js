@@ -1,5 +1,5 @@
 // Cartera en el iPhone. Solo para mirar: los datos los publica, cifrados, la app del PC.
-import { el, vaciar, poner, deIso, fecha, fechaIso, pct, num, dinero, signo, ok, ND, CATS, colorCat, tonoActivo, css, guardarLocal, leerLocal, DIA, entradasYSalidas } from './util.js';
+import { el, vaciar, poner, deIso, fecha, fechaIso, pct, num, dinero, signo, ok, ND, CATS, colorCat, tonoActivo, css, guardarLocal, leerLocal, DIA, entradasYSalidas, colorCartera } from './util.js';
 import { PERIODOS, calcularVentana, ventanaReal, metricas, extremos, serieCartera, carteraReal, posiciones, costesHasta, gananciaPeriodo } from './calc.js';
 import { aviso, bloqueAnalisis, tablaCalendario, segmentado } from './componentes.js';
 import { panelCostesExposicion } from './exposicion.js';
@@ -7,6 +7,7 @@ import * as G from './graficos.js';
 import * as K from './cripto.js';
 import { graficoTactil, minigrafico } from './tactil.js';
 import { aplicarVivo, peticionVivo } from './vivo.js';
+import { diasDe, mesDe, mesesPosibles, rejillaMes, aportaciones, euros, pctD, signoDia, nombreMes, soloMes, diaLargo, diaCorto } from './diario.js';
 
 const PERIODOS_M = ['1D', '1S', '1M', '3M', '6M', 'YTD', '1A', '3A', '5A', 'MAX'];
 // horizonte de las tarjetas de la portada
@@ -424,6 +425,7 @@ function pintar({ mismoScroll = false, restaurar = false, entrada = false } = {}
   if (r.v === 'cartera') vistaCartera(r.c);
   else if (r.v === 'activo') vistaActivo(r.a, r.c);
   else if (r.v === 'ajustes') vistaAjustes();
+  else if (r.v === 'calendario') vistaCalendario();
   else vistaInicio();
   if (entrada && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) app.firstElementChild?.nextElementSibling?.classList.add('entrando');
   requestAnimationFrame(() => window.scrollTo(0, y));
@@ -543,7 +545,10 @@ function resumen(c) {
 
 function vistaInicio() {
   const b = barra({ titulo: 'Carteras', izquierda: selectorHorizonte(),
-    derecha: [botonRecargar(), el('button', { class: 'boton-icono', type: 'button', 'aria-label': 'Ajustes', onclick: () => ir({ v: 'ajustes' }) }, ic.ajustes())] });
+    derecha: [
+      el('button', { class: 'boton-icono boton-calendario', type: 'button', 'aria-label': 'Calendario: lo ganado cada día', onclick: () => { mesCal = null; ir({ v: 'calendario' }); } }, ic.calendario()),
+      botonRecargar(),
+      el('button', { class: 'boton-icono', type: 'button', 'aria-label': 'Ajustes', onclick: () => ir({ v: 'ajustes' }) }, ic.ajustes())] });
   const p = pantalla();
   const titulo = el('h1', { class: 'titulo-grande' }, 'Carteras');
   p.append(titulo, estadoDatos());
@@ -1061,6 +1066,146 @@ function vistaActivo(id, cid) {
     pant.append(seccion('Costes y composición', panelCostesExposicion(E, ctx, [{ id, valor: 10000 }], 0, { porCada: 10000 })));
   }
   if (c?.movimientos?.some(m => m.activo === id)) pant.append(seccion(`Movimientos en ${c.nombre}`, listaMovimientos(c.movimientos, { activo: id, limite: 8 })));
+}
+
+// ── Calendario: lo ganado cada día ─────────────────────────────────────────
+
+let mesCal = null;   // { año, mes } que se está viendo (vuelve al actual al entrar desde la portada)
+
+function vistaCalendario() {
+  const b = barra({ atras: { texto: 'Carteras', padre: {} }, titulo: 'Calendario', derecha: botonRecargar() });
+  const pant = pantalla();
+  const titulo = el('h1', { class: 'titulo-grande' }, 'Calendario');
+  pant.append(titulo);
+  b.vigilar(titulo);
+  const todas = E.carteras.map(c => ({ c, color: colorCartera(E, c), d: diasDe(realDe(c), E.t) })).filter(x => x.d);
+  if (!todas.length) {
+    pant.append(vacio('Ninguna cartera tiene movimientos', 'El calendario cuenta lo que gana cada cartera con sus compras y ventas. Añádelas en la app del PC.'));
+    return;
+  }
+  let sel = leerLocal('m_cal_cartera', todas[0].c.id);
+  if (sel !== 'todas' && !todas.some(x => x.c.id === sel)) sel = todas[0].c.id;
+
+  const chips = el('div', { class: 'chips-cal', role: 'group', 'aria-label': 'Cartera' });
+  const zonaMes = el('div', { class: 'cal-m' });
+  const zonaLista = el('div');
+  pant.append(chips, zonaMes, zonaLista);
+
+  function pintarChips() {
+    const chip = (id, texto, color) => el('button', { type: 'button', class: 'chip-cartera', 'aria-pressed': String(sel === id),
+      onclick: () => { sel = id; guardarLocal('m_cal_cartera', id); pintarChips(); pintarMes(); } },
+    color ? el('i', { style: { background: color } }) : null, texto);
+    chips.replaceChildren(...(todas.length > 1 ? [chip('todas', 'Todas')] : []), ...todas.map(x => chip(x.c.id, x.c.nombre, x.color)));
+  }
+
+  const clave = m => m.año * 12 + m.mes;
+  function pintarMes() {
+    const lista = sel === 'todas' ? todas : todas.filter(x => x.c.id === sel);
+    const [primero, ultimo] = mesesPosibles(lista, E.t);
+    if (!mesCal || clave(mesCal) > clave(ultimo) || clave(mesCal) < clave(primero)) mesCal = { ...ultimo };
+    const M = mesDe(lista, E.t, mesCal.año, mesCal.mes);
+    const T = M.total;
+    const irMes = d => {
+      const k = clave(mesCal) + d;
+      if (k < clave(primero) || k > clave(ultimo)) return;
+      mesCal = { año: Math.floor(k / 12), mes: k % 12 };
+      pintarMes();
+    };
+    const flecha = (d, icono, texto) => el('button', { class: 'boton-icono', type: 'button', 'aria-label': texto,
+      disabled: clave(mesCal) + d < clave(primero) || clave(mesCal) + d > clave(ultimo), onclick: () => irMes(d) }, icono);
+    const s = T ? signoDia(T.g, T.r) : '';
+    const rejilla = rejillaMes(M, { alElegir: x => hojaDia(x, lista) });
+    // deslizar a los lados para cambiar de mes (lejos del borde, que es para volver)
+    let toque = null;
+    rejilla.addEventListener('touchstart', e => { const t = e.touches[0]; toque = t.clientX > 30 ? { x: t.clientX, y: t.clientY } : null; }, { passive: true });
+    rejilla.addEventListener('touchend', e => {
+      if (!toque) return;
+      const t = e.changedTouches[0], dx = t.clientX - toque.x, dy = t.clientY - toque.y;
+      toque = null;
+      if (Math.abs(dx) > 60 && Math.abs(dy) < 45) irMes(dx < 0 ? 1 : -1);
+    }, { passive: true });
+    const hayPend = M.semanas.some(w => w.celdas.some(c => c.dato?.pend.length));
+    zonaMes.replaceChildren(
+      el('div', { class: 'cal-m-cab' },
+        flecha(-1, ic.atras(), 'Mes anterior'),
+        el('h2', {}, nombreMes(M.año, M.mes)),
+        flecha(1, ic.siguiente(), 'Mes siguiente')),
+      el('div', { class: 'cal-m-total' },
+        el('div', { class: `cal-m-cifra num ${s}` }, T ? euros(T.g, { mil: false }) : '0 €'),
+        el('div', { class: 'cal-m-sub num' }, T ? el('b', { class: s }, pctD(T.r)) : null, ` en ${soloMes(M.mes)}`,
+          T ? el('span', { class: 'apagado' }, ` · ${T.positivos} de ${T.n} ${T.n === 1 ? 'día' : 'días'} en positivo`) : null)),
+      rejilla,
+      hayPend ? el('p', { class: 'nota-m cal-m-nota' }, el('i', { class: 'cal-pend' }),
+        el('span', {}, 'Falta el valor liquidativo de algún fondo. Mientras, cuenta con su último valor; cuando llegue, lo que haya ganado se sumará a ese día.')) : null);
+
+    // ── Día a día ──
+    const dias = M.dias.slice().reverse();
+    if (!dias.length) { zonaLista.replaceChildren(); return; }
+    const fila = x => {
+      const sx = signoDia(x.g, x.r);
+      return el('button', { class: 'fila-dia', type: 'button', onclick: () => hojaDia(x, lista) },
+        el('div', { class: 'fila-dia-texto' },
+          el('div', { class: 'fila-dia-fecha' }, diaCorto(x.t), x.pend.length ? el('i', { class: 'cal-pend', title: 'Falta algún fondo' }) : null),
+          x.por.length > 1 ? el('div', { class: 'fila-dia-por num' }, ...x.por.map(y => el('span', {}, el('i', { style: { background: y.color } }), euros(y.g, { simbolo: false })))) : null),
+        el('div', { class: 'fila-dia-cifras num' }, el('b', { class: sx }, euros(x.g, { mil: false })), el('span', { class: sx }, pctD(x.r))));
+    };
+    zonaLista.replaceChildren(seccion('Día a día', grupo(...dias.map(fila)),
+      sel === 'todas' ? el('p', { class: 'nota-m' }, 'Debajo de cada día, lo que ganó o perdió cada cartera, en euros.') : null));
+  }
+
+  pintarChips();
+  pintarMes();
+}
+
+/** Hoja de abajo con el detalle de un día: cada cartera y lo que lo ha movido. */
+function hojaDia(x, lista) {
+  const cerrar = () => { fondo.classList.add('saliendo'); setTimeout(() => fondo.remove(), 200); };
+  const s = signoDia(x.g, x.r);
+  const sumando = x.por.length > 1;
+  const cuerpo = el('div', { class: 'hoja-dia-cuerpo' });
+  cuerpo.append(el('div', { class: 'hoja-dia-cifra' },
+    el('div', { class: `cal-m-cifra num ${s}` }, euros(x.g, { mil: false })),
+    el('div', { class: 'cal-m-sub num' }, el('b', { class: s }, pctD(x.r)), sumando ? ` sumando ${x.por.length} carteras` : ' ese día')));
+  if (x.pend.length) {
+    cuerpo.append(el('p', { class: 'aviso-pend' }, el('i', { class: 'cal-pend' }),
+      el('span', {}, `Aún falta el valor de este día de ${x.pend.length === 1 ? x.pend[0] : `${x.pend.length} fondos`}. Cuando llegue, lo que haya${x.pend.length === 1 ? '' : 'n'} ganado se sumará aquí.`)));
+  }
+  if (sumando) {
+    cuerpo.append(el('h3', {}, 'Por cartera'), grupo(...x.por.map(y => el('div', { class: 'fila-pos' },
+      el('span', { class: 'punto-cat', style: { background: y.color } }),
+      el('div', { class: 'fila-pos-texto' }, el('div', { class: 'fila-pos-nombre' }, y.c.nombre), el('div', { class: 'fila-pos-sub num' }, `Vale ${dinero(y.valor, 'EUR')}`)),
+      el('div', { class: 'fila-pos-cifras' }, el('div', { class: `num ${signoDia(y.g, y.r)}` }, euros(y.g, { mil: false })),
+        el('div', { class: `num ${signoDia(y.g, y.r)}` }, pctD(y.r)))))));
+  }
+  const { filas, resto } = aportaciones(lista, x.i);
+  if (filas.length || resto) {
+    const max = Math.max(...filas.map(f => Math.abs(f.g)), Math.abs(resto), 1);
+    const caja = grupo();
+    const cid = lista.length === 1 ? lista[0].c.id : null;
+    const filaA = (nombre, g, color, id, pendiente) => {
+      const quieto = pendiente && Math.abs(g) < 0.5;
+      return el(id ? 'button' : 'div', { class: 'fila-aporta', type: id ? 'button' : null,
+        onclick: id ? () => { fondo.remove(); ir({ v: 'activo', a: id, c: cid }); } : null },
+      el('div', { class: 'fila-aporta-texto' }, el('span', {}, nombre),
+        el('b', { class: `num ${quieto ? 'apagado' : signoDia(g, null)}` }, quieto ? 'pendiente' : euros(g, { mil: false }))),
+      el('div', { class: 'pista-aporta' }, quieto ? null : el('i', { class: g >= 0 ? 'pos' : 'neg', style: { width: `${50 * Math.abs(g) / max}%`, background: color } })));
+    };
+    const CABEN = 8;
+    const pintarA = todas => {
+      caja.replaceChildren(...(todas ? filas : filas.slice(0, CABEN)).map(f => filaA(f.nombre, f.g, f.a?.color || css('--texto-3'), f.a ? f.id : null, f.pendiente)),
+        ...(resto ? [filaA('Efectivo e intereses', resto, css('--texto-3'), null, false)] : []));
+      if (!todas && filas.length > CABEN) caja.append(el('button', { class: 'fila-mas', type: 'button', onclick: () => pintarA(true) }, `Ver ${filas.length - CABEN} más`));
+    };
+    pintarA(false);
+    cuerpo.append(el('h3', {}, 'Qué lo ha movido'), caja);
+  }
+  const fondo = el('div', { class: 'hoja-m-fondo', onclick: e => { if (e.target === fondo) cerrar(); } },
+    el('div', { class: 'hoja-m hoja-dia', role: 'dialog', 'aria-modal': 'true', 'aria-label': diaLargo(x.t) },
+      el('div', { class: 'asa', 'aria-hidden': 'true' }),
+      el('h2', {}, diaLargo(x.t)),
+      cuerpo,
+      el('button', { class: 'boton-texto-m', type: 'button', onclick: cerrar }, 'Cerrar')));
+  document.body.append(fondo);
 }
 
 // ── Ajustes ────────────────────────────────────────────────────────────────

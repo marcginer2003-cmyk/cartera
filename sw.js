@@ -1,12 +1,12 @@
 // Guarda la app en el iPhone para que se abra al momento y también sin conexión.
 // VERSION la pone la app del PC al publicar: si cambia el código, el iPhone lo renueva.
-const VERSION = '11bf46cbca59';
+const VERSION = 'e2b3e20ced07';
 const CACHE_APP = `cartera-app-${VERSION}`;
 const CACHE_DATOS = 'cartera-datos';
 const APP = [
   './', 'index.html', 'manifest.webmanifest',
   'css/app.css', 'css/movil.css', 'vendor/echarts.min.js',
-  'js/movil.js', 'js/util.js', 'js/calc.js', 'js/graficos.js', 'js/componentes.js', 'js/exposicion.js', 'js/cripto.js', 'js/tactil.js', 'js/vivo.js',
+  'js/movil.js', 'js/util.js', 'js/calc.js', 'js/graficos.js', 'js/componentes.js', 'js/exposicion.js', 'js/cripto.js', 'js/tactil.js', 'js/vivo.js', 'js/diario.js',
   'fonts/inter-latin-opsz-normal.woff2', 'fonts/inter-latin-ext-opsz-normal.woff2',
   'iconos/icono-180.png', 'iconos/icono-192.png',
 ];
