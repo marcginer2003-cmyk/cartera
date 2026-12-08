@@ -155,7 +155,17 @@ function colorear() {
 
 // ── Arranque ───────────────────────────────────────────────────────────────
 
+// La barra de estado (la hora, la batería) con el mismo color que el fondo de la app, también
+// cuando la apariencia elegida en Ajustes no es la del iPhone.
+function colorBarraEstado() {
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.content = css('--fondo') || (esOscuroM() ? '#000000' : '#F2F2F7');
+}
+const esOscuroM = () => getComputedStyle(document.documentElement).colorScheme === 'dark';
+try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTimeout(colorBarraEstado, 0)); } catch (e) { /* Safari antiguo */ }
+
 async function arrancar() {
+  colorBarraEstado();
   registrarSW();
   if (!K.soportado()) {
     pantallaMensaje('Hace falta un iOS más reciente', 'Actualiza el iPhone (Ajustes, General, Actualización de software) y vuelve a abrir Cartera.');
@@ -1241,6 +1251,7 @@ function vistaAjustes() {
       guardarLocal('apariencia', t);
       if (t === 'auto') delete document.documentElement.dataset.theme;
       else document.documentElement.dataset.theme = t === 'clara' ? 'light' : 'dark';
+      colorBarraEstado();
       colorear(); pintar({ mismoScroll: true });
     }, { etiqueta: 'Apariencia' }))));
 

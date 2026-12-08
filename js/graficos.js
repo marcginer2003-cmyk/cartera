@@ -113,7 +113,7 @@ export function lineas(div, series, opciones = {}) {
         const html = lista.map(p => p === null
           ? `<div style="color:${T.texto3};padding:2px 0 2px 22px">y ${resto} más</div>`
           : `<div style="display:flex;align-items:center;gap:8px;line-height:1.55">
-               <span style="width:14px;height:2.5px;border-radius:2px;background:${p.color};flex:none"></span>
+               <span style="width:14px;height:2.5px;border-radius:2px;background:${series[p.seriesIndex]?.discontinua ? `repeating-linear-gradient(90deg, ${p.color} 0 4px, transparent 4px 6px)` : p.color};flex:none"></span>
                <span style="font-weight:650;font-variant-numeric:tabular-nums;min-width:64px;text-align:right">${formatoValor(p.value[1])}</span>
                <span style="color:${T.texto2};max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.seriesName)}</span>
              </div>`).join('');
@@ -137,7 +137,7 @@ export function lineas(div, series, opciones = {}) {
       smooth: false,
       sampling: s.datos.length > 1500 ? 'lttb' : undefined,
       connectNulls: false,
-      lineStyle: { color: s.color, width: s.ancho || (muchas ? 1.6 : 2), cap: 'round', join: 'round', opacity: s.apagada ? 0.55 : 1 },
+      lineStyle: { color: s.color, width: s.ancho || (muchas ? 1.6 : 2), cap: 'round', join: 'round', opacity: s.apagada ? 0.55 : 1, type: s.discontinua ? [6, 4] : 'solid' },
       itemStyle: { color: s.color, borderColor: T.sup, borderWidth: 2 },
       areaStyle: s.area ? {
         color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [

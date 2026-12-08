@@ -86,9 +86,13 @@ button { cursor: pointer; touch-action: manipulation; }
   background: transparent; border-bottom: 0.5px solid transparent;
   transition: background-color .2s, border-color .2s;
 }
-.barra-nav.compacta {
-  background: var(--toolbar); border-bottom-color: var(--separador-fuerte);
-  -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+/* al bajar, la barra se vuelve del color del fondo, opaca: sin el velo blanquecino de debajo de la hora */
+.barra-nav.compacta { background: var(--fondo); border-bottom-color: var(--separador-fuerte); }
+/* la zona de la hora y la batería siempre opaca, del color del fondo: el contenido no se ve
+   difuminado por debajo al hacer scroll, y el iPhone pinta la barra de estado de ese color */
+body::before {
+  content: ""; position: fixed; z-index: 29; top: 0; left: 0; right: 0;
+  height: env(safe-area-inset-top); background: var(--fondo); pointer-events: none;
 }
 .barra-titulo {
   font-size: 17px; font-weight: 600; max-width: 56vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

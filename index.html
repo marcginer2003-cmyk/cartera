@@ -10,8 +10,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Cartera">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F2F2F7">
   <meta name="format-detection" content="telephone=no">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="iconos/icono-180.png">
@@ -19,9 +18,13 @@
   <link rel="stylesheet" href="css/app.css">
   <link rel="stylesheet" href="css/movil.css">
   <script>
+    // la apariencia elegida en Ajustes (se guarda como JSON) y la barra de estado del mismo color que el fondo
     try {
-      const t = localStorage.getItem('apariencia');
+      let t = localStorage.getItem('apariencia');
+      try { t = JSON.parse(t); } catch (e) {}
       if (t === 'clara' || t === 'oscura') document.documentElement.dataset.theme = t === 'clara' ? 'light' : 'dark';
+      const oscuro = t === 'oscura' || (t !== 'clara' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.querySelector('meta[name="theme-color"]').content = oscuro ? '#000000' : '#F2F2F7';
     } catch (e) {}
   </script>
   <script src="vendor/echarts.min.js" defer></script>

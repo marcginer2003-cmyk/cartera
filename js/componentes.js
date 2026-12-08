@@ -1,5 +1,5 @@
 // Piezas reutilizables: control segmentado, selector de activos, hoja, avisos
-import { el, vaciar, poner, icono, CATS, colorCat, pct, num, fecha, fechaDMA, signo, ok, ND, debounce, tinte, guardarLocal, leerLocal, css, dinero, entradasYSalidas } from './util.js';
+import { el, vaciar, poner, icono, CATS, colorCat, pct, num, fecha, fechaDMA, signo, ok, ND, debounce, tinte, guardarLocal, leerLocal, css, dinero, entradasYSalidas, fondoClave } from './util.js';
 import { PERIODOS, calcularVentana, metricas, serieBase100, calendario, ratios, rentPorPeriodos } from './calc.js';
 import * as G from './graficos.js';
 
@@ -63,7 +63,9 @@ export function selectorAmbito(E, valor, alCambiar) {
     ...opciones.map(([id, texto]) => el('option', { value: id, selected: id === valor }, texto)));
 }
 
-export function selectorActivos(E, seleccion, alCambiar, { titulo = 'Activos', conCartera = false, soloIds = null, extra = null } = {}) {
+// colorDe(id) -> { color, discontinua } | null: la muestra de cada fila con el color de su línea.
+// carteras: [{ id, nombre, color }] para poder elegir también carteras enteras.
+export function selectorActivos(E, seleccion, alCambiar, { titulo = 'Activos', conCartera = false, soloIds = null, extra = null, colorDe = null, carteras = null } = {}) {
   const panel = el('section', { class: 'panel selector' });
   let filtro = '';
 
@@ -78,7 +80,7 @@ export function selectorActivos(E, seleccion, alCambiar, { titulo = 'Activos', c
   const dentro = a => { const ids = soloIds?.(); return !ids || ids.has(a.id); };
   const conDatos = () => E.activos.filter(a => a.p && dentro(a));
   const acciones = el('div', { class: 'acciones-selector' },
-    el('button', { class: 'boton-texto', type: 'button', onclick: () => { conDatos().forEach(a => seleccion.add(a.id)); listo(); } }, 'Todos'),
+    el('button', { class: 'boton-texto', type: 'button', onclick: () => { conDatos().forEach(a => seleccion.add(a.id)); (carteras || []).forEach(c => seleccion.add(c.id)); listo(); } }, 'Todos'),
     el('button', { class: 'boton-texto', type: 'button', onclick: () => { seleccion.clear(); listo(); } }, 'Ninguno'),
     el('button', {
       class: 'boton-texto', type: 'button', title: 'Solo los activos de la cartera activa',
@@ -100,16 +102,36 @@ export function selectorActivos(E, seleccion, alCambiar, { titulo = 'Activos', c
       class: 'check', type: 'checkbox', checked: seleccion.has(id), disabled: sinDatos,
       onchange: e => { e.target.checked ? seleccion.add(id) : seleccion.delete(id); listo(); },
     });
+    const propio = colorDe?.(id);
     return el('label', { class: 'selector-fila' + (sinDatos ? ' sin-datos' : ''), title: sinDatos ? 'Sin datos' : nombre },
       c,
-      el('span', { class: 'clave-linea', style: { background: color, height: grueso ? '3.5px' : '2.5px' } }),
-      el('span', { class: 'nombre' }, nombre));
+      el('span', { class: 'clave-linea', style: { background: propio ? fondoClave(propio.color, propio.discontinua) : color, height: grueso ? '3.5px' : '2.5px' } }),
+      el('span', { class: 'nombre', style: { fontWeight: grueso ? '600' : null } }, nombre));
   }
 
   function pintar() {
     vaciar(lista);
-    const n = [...seleccion].filter(id => id === 'CARTERA' || E.porId.get(id)?.p).length;
+    const idsCarteras = new Set((carteras || []).map(c => c.id));
+    const n = [...seleccion].filter(id => id === 'CARTERA' || idsCarteras.has(id) || E.porId.get(id)?.p).length;
     cuenta.textContent = `${n} seleccionados`;
+    if (carteras?.length) {
+      const visibles = carteras.filter(c => !filtro || c.nombre.toLowerCase().includes(filtro));
+      if (visibles.length) {
+        const marcados = carteras.filter(c => seleccion.has(c.id)).length;
+        const cg = el('input', {
+          class: 'check', type: 'checkbox',
+          checked: marcados === carteras.length,
+          indeterminate: marcados > 0 && marcados < carteras.length,
+          onchange: e => { carteras.forEach(c => e.target.checked ? seleccion.add(c.id) : seleccion.delete(c.id)); listo(); },
+        });
+        const grupo = el('div', { class: 'selector-grupo' },
+          el('label', { class: 'selector-fila' }, cg,
+            el('span', { class: 'punto-cat', style: { background: 'var(--texto-2)' } }),
+            el('span', { class: 'nombre' }, 'Carteras', ' ', el('span', { class: 'cuenta' }, `${marcados}/${carteras.length}`))));
+        for (const c of visibles) grupo.append(fila(c.id, c.nombre, c.color, { grueso: true }));
+        lista.append(grupo);
+      }
+    }
     if (conCartera && (!filtro || (E.nombreCartera || 'cartera').toLowerCase().includes(filtro))) {
       lista.append(fila('CARTERA', E.nombreCartera || 'Cartera', getComputedStyle(document.documentElement).getPropertyValue('--cartera').trim(), { grueso: true, sinDatos: !E.pCartera }));
     }

@@ -127,6 +127,18 @@ export function tonoActivo(base, i, n) {
   return mezclar(base, oscuro ? '#ffffff' : '#ffffff', t * (oscuro ? 0.85 : 1));
 }
 
+// Colores para ver muchas líneas a la vez (evolución): ocho tonos bien distintos entre sí,
+// también con daltonismo, en este orden. Del noveno al decimosexto, los mismos en discontinuo.
+const LINEAS_CLARO = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+const LINEAS_OSCURO = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'];
+export function colorLinea(k) {
+  const p = esOscuro() ? LINEAS_OSCURO : LINEAS_CLARO;
+  return { color: p[k % 8], discontinua: Math.floor(k / 8) % 2 === 1 };
+}
+/** Fondo para la muestrita de una línea en leyendas y tablas (rayada si es discontinua). */
+export const fondoClave = (color, discontinua = false) =>
+  (discontinua ? `repeating-linear-gradient(90deg, ${color} 0 5px, transparent 5px 8px)` : color);
+
 // Tinte de fondo para celdas: v en [-1, 1]
 export function tinte(v) {
   if (!ok(v) || Math.abs(v) < 0.02) return '';
