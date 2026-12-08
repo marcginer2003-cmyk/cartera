@@ -7,6 +7,7 @@ import * as G from './graficos.js';
 import * as K from './cripto.js';
 import { graficoTactil, minigrafico } from './tactil.js';
 import { aplicarVivo, peticionVivo } from './vivo.js';
+import { bloqueReparto } from './reparto.js';
 import { diasDe, mesDe, mesesPosibles, rejillaMes, aportaciones, euros, pctD, signoDia, nombreMes, soloMes, diaLargo, diaCorto } from './diario.js';
 
 const PERIODOS_M = ['1D', '1S', '1M', '3M', '6M', 'YTD', '1A', '3A', '5A', 'MAX'];
@@ -823,6 +824,11 @@ function vistaCartera(id) {
     const costes = costesHasta(E.movs, n, E.t, E.porId);
     const abiertas = lista.filter(x => x.tit > 0).sort((a, b) => b.valor - a.valor);
 
+    // ── Reparto: el círculo, con lo ganado o perdido en cada parte al tocarla ──
+    const rep = bloqueReparto({ abiertas, costes, efectivo, total });
+    pant.append(seccion('Reparto', el('div', { class: 'tarjeta-seccion' }, el('div', { class: 'cabecera-seccion' }, rep.selector), rep.cuerpo),
+      el('p', { class: 'nota-m' }, 'Toca una parte del círculo o un nombre para ver cuánto vale y cuánto has ganado o perdido desde la compra.')));
+
     // ── Posiciones ──
     const filas = abiertas.map(x => {
       const k = costes.get(x.id) || { coste: 0, titulos: 0 };
@@ -851,29 +857,6 @@ function vistaCartera(id) {
         el('div', { class: `num ${signo(ganTotal)}` }, costeTotal > 0 ? `${conSigno(ganTotal)} · ${pct(ganTotal / costeTotal, 1)}` : ''))));
     pant.append(seccion('Posiciones', grupo(...filas),
       el('p', { class: 'nota-m' }, 'La ganancia de cada fondo es frente a lo que costó (precio medio).')));
-
-    // ── Reparto ──
-    let modoReparto = leerLocal('reparto_modo', 'categoria');
-    const zonaDonut = el('div', { class: 'donut-reparto' });
-    const pintarDonut = () => {
-      vaciar(zonaDonut);
-      const partes = modoReparto === 'categoria'
-        ? [...CATS.map(cat => ({ nombre: cat, valor: abiertas.filter(x => x.a?.categoria === cat).reduce((s, x) => s + x.valor, 0), color: colorCat(cat) })),
-          { nombre: 'Efectivo', valor: efectivo, color: css('--texto-3') }].filter(x => x.valor > 0.5)
-        : [...abiertas.map(x => ({ nombre: x.a?.nombre || x.id, valor: x.valor, color: x.a?.color || css('--texto-3') })),
-          ...(efectivo > 0.5 ? [{ nombre: 'Efectivo', valor: efectivo, color: css('--texto-3') }] : [])];
-      const div = el('div', { class: 'donut' });
-      zonaDonut.append(div, el('div', { class: 'leyenda-donut' }, ...partes.map(x => el('div', { class: 'fila-leyenda' },
-        el('span', { class: 'clave-caja', style: { background: x.color } }), el('span', { class: 'n' }, x.nombre),
-        el('b', {}, pctSin(x.valor / total))))));
-      requestAnimationFrame(() => G.donut(div, partes, { centro: dinero(total, 'EUR'), sub: `${abiertas.length} posiciones`, formato: v => dinero(v, 'EUR') }));
-    };
-    pant.append(seccion('Reparto',
-      el('div', { class: 'tarjeta-seccion' },
-        el('div', { class: 'cabecera-seccion' }, segmentado([{ id: 'categoria', texto: 'Por categoría' }, { id: 'activo', texto: 'Por activo' }], modoReparto,
-          x => { modoReparto = x; guardarLocal('reparto_modo', x); pintarDonut(); }, { pequeno: true, etiqueta: 'Reparto por' })),
-        zonaDonut)));
-    pintarDonut();
 
     pant.append(seccion('Qué ha aportado cada activo', el('p', { class: 'nota-m arriba' }, 'Ganancia en euros en el periodo elegido arriba.'), zonaAporta));
 

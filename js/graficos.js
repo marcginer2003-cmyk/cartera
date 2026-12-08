@@ -266,14 +266,17 @@ export function barras(div, categorias, series, { formato = v => pct(v, 2) } = {
 }
 
 /** Donut con el total en el centro. partes: [{ nombre, valor, color }]. */
-export function donut(div, partes, { centro = '', sub = '', formato = v => v } = {}) {
+// tip(parte, T): html propio para la ventanita de cada porción
+export function donut(div, partes, { centro = '', sub = '', formato = v => v, tip = null } = {}) {
   const T = tema();
   const g = crear(div);
   const total = partes.reduce((s, x) => s + x.valor, 0) || 1;
   g.setOption({
     animation: false,
     tooltip: { ...tooltipBase(T), trigger: 'item',
-      formatter: p => `<div style="font-weight:600">${esc(p.name)}</div><div>${formato(p.value)}, ${pct(p.value / total, 1).replace('+', '')}</div>` },
+      formatter: p => (tip && partes[p.dataIndex]
+        ? tip(partes[p.dataIndex], T)
+        : `<div style="font-weight:600">${esc(p.name)}</div><div>${formato(p.value)}, ${pct(p.value / total, 1).replace('+', '')}</div>`) },
     title: { text: centro, subtext: sub, left: 'center', top: 'center', itemGap: 4,
       textStyle: { color: T.texto, fontFamily: T.fuente, fontSize: 19, fontWeight: 650 },
       subtextStyle: { color: T.texto2, fontFamily: T.fuente, fontSize: 11.5 } },
