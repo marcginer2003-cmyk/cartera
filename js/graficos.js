@@ -1,5 +1,5 @@
 // Gráficos con ECharts, vestidos con los colores del sistema
-import { css, fecha, fechaDia, fechaMes, pct, num, ok, DIA } from './util.js';
+import { css, fecha, fechaDia, fechaMes, pct, num, ok, DIA, precioActivo, precioEje } from './util.js';
 
 const vivos = new Set();
 
@@ -53,8 +53,15 @@ export function lineas(div, series, opciones = {}) {
   const T = tema();
   const g = crear(div, opciones.aislado);
   const modo = opciones.modo || 'base';
+  let pasoEje = 1;
+  if (modo === 'precio') {   // lo que hay entre dos marcas del eje, para saber cuántos decimales poner
+    let lo = Infinity, hi = -Infinity;
+    for (const s of series) for (const d of s.datos) if (ok(d[1])) { lo = Math.min(lo, d[1]); hi = Math.max(hi, d[1]); }
+    pasoEje = hi > lo ? (hi - lo) / 5 : Math.abs(hi) / 5;
+  }
   const fmtY = modo === 'caida'
     ? v => `${num(v).replace(',00', '')} %`
+    : modo === 'precio' ? v => precioEje(v, pasoEje, opciones.moneda)
     : modo === 'euros'
       ? v => (Math.abs(v) >= 1000 ? `${(v / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} mil €` : `${v.toLocaleString('es-ES', { maximumFractionDigits: 0 })} €`)
       : v => Math.abs(v) >= 1000 ? v.toLocaleString('es-ES', { maximumFractionDigits: 0 }) : v.toLocaleString('es-ES', { maximumFractionDigits: 1 });
@@ -63,6 +70,7 @@ export function lineas(div, series, opciones = {}) {
     if (!ok(v)) return 'n/d';
     if (modo === 'caida') return pct(v / 100);
     if (modo === 'base') return pct(v / 100 - 1);
+    if (modo === 'precio') return precioActivo(v, opciones.moneda);
     if (modo === 'euros') return v.toLocaleString('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
     return num(v);
   };

@@ -1,6 +1,6 @@
 // Cartera en el iPhone. Solo para mirar: los datos los publica, cifrados, la app del PC.
-import { el, vaciar, poner, deIso, fecha, fechaIso, pct, num, dinero, signo, ok, ND, CATS, colorCat, tonoActivo, css, guardarLocal, leerLocal, DIA, entradasYSalidas, colorCartera } from './util.js';
-import { PERIODOS, calcularVentana, ventanaReal, metricas, extremos, serieCartera, carteraReal, posiciones, costesHasta, gananciaPeriodo } from './calc.js';
+import { el, vaciar, poner, deIso, fecha, fechaIso, pct, num, dinero, signo, ok, ND, CATS, colorCat, tonoActivo, css, guardarLocal, leerLocal, DIA, entradasYSalidas, colorCartera, precioActivo, precioEje, cambioPrecio } from './util.js';
+import { PERIODOS, calcularVentana, ventanaReal, metricas, extremos, serieCartera, carteraReal, posiciones, costesHasta, gananciaPeriodo, aplicarSplits } from './calc.js';
 import { aviso, bloqueAnalisis, tablaCalendario, segmentado } from './componentes.js';
 import { panelCostesExposicion } from './exposicion.js';
 import * as G from './graficos.js';
@@ -966,12 +966,11 @@ function vistaActivo(id, cid) {
   const zonaHero = el('div', { class: 'hero-m' });
   const zonaGrafico = el('div', { class: 'grafico-m' });
   const zonaLeyenda = el('div', { class: 'leyenda-movs-m' });
-  if (entradasYSalidas(E, id).length) zonaHero.classList.add('con-movs');   // sitio para la compra bajo el dedo, sin saltos
-  pant.append(zonaHero, zonaGrafico, zonaLeyenda, chipsPeriodo(E.periodoActivo, idp => { E.periodoActivo = idp; guardarLocal('m_periodo_activo', idp); pintarPeriodo(); }));
-  const moneda = (a.moneda || 'EUR').toUpperCase();
-  const precio = v => (moneda.length === 3 && moneda !== 'GBX' ? dinero(v, moneda, 2) : `${num(v)} ${moneda}`);
   // compras y ventas de este activo en cada cartera; tocando el nombre se ocultan o se ven
-  const movsTodas = entradasYSalidas(E, id);
+  const movsTodas = entradasYSalidas(E, id, E.carteras, movs => aplicarSplits(movs, E.porId, E.t));
+  if (movsTodas.length) zonaHero.classList.add('con-movs');   // sitio para la compra bajo el dedo, sin saltos
+  pant.append(zonaHero, zonaGrafico, zonaLeyenda, chipsPeriodo(E.periodoActivo, idp => { E.periodoActivo = idp; guardarLocal('m_periodo_activo', idp); pintarPeriodo(); }));
+  const precio = v => precioActivo(v, a.moneda);
   let ocultas = new Set(leerLocal('m_marcas_ocultas', []));
   let ultimoPrecio = NaN;
   for (let k = a.p.length - 1; k >= 0; k--) if (a.p[k] > 0) { ultimoPrecio = a.p[k]; break; }
@@ -1016,8 +1015,8 @@ function vistaActivo(id, cid) {
       const i = k == null ? ex.f : idx[k];
       const r = a.p[i] / a.p[ex.b] - 1;
       poner(vaciar(zonaHero),
-        el('div', { class: `hero-valor num ${signo(r)}` }, pct(r)),
-        el('div', { class: 'hero-variacion num' }, `${precio(a.p[i])} `,
+        el('div', { class: 'hero-valor num' }, precio(a.p[i])),
+        el('div', { class: 'hero-variacion num' }, el('span', { class: signo(r) }, `${cambioPrecio(a.p[i] - a.p[ex.b], a.p[ex.f], a.moneda)} (${pct(r).replace("-", "−")}) `),
           el('span', { class: 'apagado' }, k == null ? textoPeriodo(v) : `el ${fecha(E.t[i])}`)),
         bajoDedo.length ? lineasMov(bajoDedo[0], bajoDedo.length - 1)
           : k == null ? [
@@ -1026,8 +1025,8 @@ function vistaActivo(id, cid) {
     };
     heroEn(null);
     pintarLeyenda();
-    const gr = graficoTactil(zonaGrafico, { series: [{ t: idx.map(i => E.t[i]), y: idx.map(i => 100 * a.p[i] / a.p[ex.b]), color, ancho: 2.2, area: true }],
-      base: 100, formatoEje: formatoEjeBase, alMover: heroEn, alto: 210, marcas });
+    const gr = graficoTactil(zonaGrafico, { series: [{ t: idx.map(i => E.t[i]), y: idx.map(i => a.p[i]), color, ancho: 2.2, area: true }],
+      formatoEje: (x, paso) => precioEje(x, paso, a.moneda), alMover: heroEn, alto: 210, marcas });
     const fin = () => gr.destruir(); fin.grafico = true;
     limpiezas.push(fin);
   }

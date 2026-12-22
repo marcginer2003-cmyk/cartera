@@ -17,6 +17,24 @@ export function dinero(v, moneda = 'EUR', dec = 0) {
   fmtImporteCache[k] ??= new Intl.NumberFormat('es-ES', { style: 'currency', currency: moneda, minimumFractionDigits: dec, maximumFractionDigits: dec, useGrouping: 'always' });
   return Number.isFinite(v) ? fmtImporteCache[k].format(v) : ND;
 }
+const fmtPrecioCache = {};
+/** Precio de un título en su divisa, con más decimales cuanto más pequeño: 0,3146 €, 3,942 €, 441,60 $. */
+export function precioActivo(v, moneda = 'EUR', dec = null) {
+  if (!Number.isFinite(v)) return ND;
+  const max = dec ?? (Math.abs(v) < 1 ? 4 : Math.abs(v) < 10 ? 3 : 2), min = dec ?? 2;
+  const m = (moneda || 'EUR').toUpperCase();
+  const k = `${m}-${min}-${max}`;
+  fmtPrecioCache[k] ??= m === 'GBX' ? new Intl.NumberFormat('es-ES', { minimumFractionDigits: min, maximumFractionDigits: max })
+    : new Intl.NumberFormat('es-ES', { style: 'currency', currency: m, currencyDisplay: 'narrowSymbol', minimumFractionDigits: min, maximumFractionDigits: max });
+  return fmtPrecioCache[k].format(v) + (m === 'GBX' ? ' p' : '');
+}
+/** Etiqueta del eje de precios: los decimales justos para que dos marcas seguidas no digan lo mismo. */
+export const precioEje = (v, paso, moneda) => precioActivo(v, moneda, Math.min(4, Math.max(0, -Math.floor(Math.log10(paso || 1) + 1e-9))));
+/** Lo que ha cambiado un precio, con signo: +0,35 €. */
+export const cambioPrecio = (d, ref, moneda) => {
+  const t = precioActivo(Math.abs(d), moneda, Math.abs(ref) < 1 ? 4 : Math.abs(ref) < 10 ? 3 : 2);
+  return `${/[1-9]/.test(t) ? (d > 0 ? '+' : '−') : ''}${t}`;
+};
 const fmtCifra0 = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0, useGrouping: 'always' });
 const fmtCifra2 = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' });
 export const cifra = v => (v > 0 ? (Math.abs(v - Math.round(v)) < 0.005 ? fmtCifra0 : fmtCifra2).format(v) : '');
@@ -86,13 +104,14 @@ export function colorCartera(E, c) {
  * Compras y ventas de un activo en las carteras indicadas (todas si no se dice),
  * colocadas en el día del eje de precios en que ocurrieron (o el anterior con dato).
  */
-export function entradasYSalidas(E, id, carteras = E.carteras || []) {
+// ajustar(movimientos): los pasa a títulos de ahora si hubo un split (aplicarSplits)
+export function entradasYSalidas(E, id, carteras = E.carteras || [], ajustar = x => x) {
   const a = E.porId?.get(id);
   if (!a?.p) return [];
   const out = [];
   for (const c of carteras) {
     const color = colorCartera(E, c);
-    for (const m of c.movimientos || []) {
+    for (const m of ajustar(c.movimientos || [])) {
       if (m.activo !== id || (m.tipo !== 'compra' && m.tipo !== 'venta')) continue;
       const dia = deIso(m.fecha);
       let i = ultimoHasta(E.t, dia);

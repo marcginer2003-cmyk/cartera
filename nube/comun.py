@@ -235,3 +235,69 @@ def caja_sellada(mensaje, clave_publica):
     flujo = _salsa20(sub, nonce[16:], 32 + len(mensaje))
     cifrado = bytes(a ^ b for a, b in zip(mensaje, flujo[32:]))
     return epk + _poly1305(cifrado, flujo[:32]) + cifrado
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Splits y contrasplits: precios guardados y recién descargados en la misma escala
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _redondo(f):
+    """10,04 → 10; 0,0998 → 1/10; 1,5 → 3/2. Si no se parece a una proporción normal, tal cual."""
+    for a, b in ((f, False), (1 / f, True)):
+        for den in (1, 2, 3, 4):
+            n = round(a * den)
+            if n > den and abs(a * den / n - 1) < 0.02:
+                return den / n if b else n / den
+    return f
+
+
+def encajar(previa, nueva):
+    """
+    Tras un split o contrasplit, el proveedor cambia la escala de los precios, y a veces solo la
+    de los últimos días. Se nota porque un MISMO día vale, por ejemplo, 10 veces más que antes
+    (OHLA, diciembre de 2026). Devuelve (previa, nueva, factor) con las dos en la escala de hoy.
+
+    - Si los dos últimos días en común han cambiado igual, todo lo guardado se multiplica por eso.
+    - Si más atrás la proporción cambia de golpe, tiene razón la serie que en ese punto no salta.
+    """
+    import numpy as np
+    previa, nueva = previa.dropna(), nueva.dropna()
+    previa, nueva = previa[previa > 0].sort_index(), nueva[nueva > 0].sort_index()
+    dias = previa.index.intersection(nueva.index)
+    if len(dias) < 2:
+        return previa, nueva, 1.0
+    r = (nueva[dias] / previa[dias]).to_numpy(dtype=float)
+    factor = 1.0
+    if abs(math.log(r[-1])) > math.log(1.15):
+        if abs(math.log(r[-1] / r[-2])) > math.log(1.05):
+            return previa, nueva, 1.0    # solo cuadra un día: será un dato malo, no se toca nada
+        factor = _redondo(float(np.median(r[-2:])))
+        previa = previa * factor
+    for _ in range(12):
+        r = np.log((nueva[dias] / previa[dias]).to_numpy(dtype=float))
+        cortes = np.flatnonzero(np.abs(np.diff(r)) > math.log(1.4))
+        if not len(cortes):
+            break
+        c = int(cortes[-1])              # hasta este día la escala es otra
+        k = _redondo(float(np.exp(r[c] - r[c + 1])))
+        salto_n = abs(math.log(nueva[dias[c + 1]] / nueva[dias[c]]))
+        salto_p = abs(math.log(previa[dias[c + 1]] / previa[dias[c]]))
+        if salto_n < salto_p:            # salta lo guardado: se pasa a la escala de lo nuevo
+            previa = previa.where(previa.index > dias[c], previa * k)
+            factor = k if factor == 1.0 else factor
+        else:                            # salta lo descargado: se deja como lo que ya había
+            nueva = nueva.where(nueva.index > dias[c], nueva / k)
+    return previa, nueva, factor
+
+
+def salto_reciente(s, dias=40, veces=2.5):
+    """¿El precio se ha multiplicado o dividido por más de 2,5 de un día a otro hace poco?
+    Casi siempre es un split a medio ajustar: conviene volver a pedir el historial entero."""
+    import numpy as np
+    s = s.dropna()
+    s = s[s > 0]
+    if len(s) < 2:
+        return False
+    d = np.abs(np.diff(np.log(s.to_numpy(dtype=float))))
+    recientes = s.index[1:] >= s.index[-1] - np.timedelta64(dias, "D")
+    return bool((d[recientes] > math.log(veces)).any())

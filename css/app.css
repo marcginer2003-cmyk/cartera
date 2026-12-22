@@ -885,3 +885,6 @@ button.cal-dia:hover { box-shadow: inset 0 0 0 1px var(--separador-fuerte); }
 .fila-leyenda .g.sube { color: var(--sube); }
 .fila-leyenda .g.baja { color: var(--baja); }
 .fila-leyenda .p { text-align: right; color: var(--texto-2); font-weight: 500; }
+/* ficha de un activo: cuánto ha cambiado el precio en el periodo */
+.hero-detalle.sube { color: var(--sube); }
+.hero-detalle.baja { color: var(--baja); }

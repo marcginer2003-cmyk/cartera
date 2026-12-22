@@ -1,6 +1,6 @@
 // Piezas reutilizables: control segmentado, selector de activos, hoja, avisos
-import { el, vaciar, poner, icono, CATS, colorCat, pct, num, fecha, fechaDMA, signo, ok, ND, debounce, tinte, guardarLocal, leerLocal, css, dinero, entradasYSalidas, fondoClave } from './util.js';
-import { PERIODOS, calcularVentana, metricas, serieBase100, calendario, ratios, rentPorPeriodos } from './calc.js';
+import { el, vaciar, poner, icono, CATS, colorCat, pct, num, fecha, fechaDMA, signo, ok, ND, debounce, tinte, guardarLocal, leerLocal, css, dinero, entradasYSalidas, fondoClave, precioActivo, cambioPrecio } from './util.js';
+import { PERIODOS, calcularVentana, metricas, extremos, serieBase100, calendario, ratios, rentPorPeriodos, aplicarSplits } from './calc.js';
 import * as G from './graficos.js';
 
 // ── Control segmentado ─────────────────────────────────────────────────────
@@ -347,7 +347,7 @@ export function abrirDetalle(E, id) {
   const zonaGrafico = el('div', { class: 'grafico medio' });
   const zonaLeyenda = el('div', { class: 'leyenda-movs' });
   // compras y ventas de este activo: de todas las carteras, o solo de la que se presenta
-  const marcasTodas = esCartera ? [] : entradasYSalidas(E, id, E.presentacion ? E.carteras.filter(c => c.id === E.activa) : E.carteras);
+  const marcasTodas = esCartera ? [] : entradasYSalidas(E, id, E.presentacion ? E.carteras.filter(c => c.id === E.activa) : E.carteras, movs => aplicarSplits(movs, E.porId, E.t));
   const control = segmentado(PERIODOS.map(p => ({ id: p.id, texto: p.corto, titulo: p.largo })), periodoHoja,
     id2 => { periodoHoja = id2; pintar(); }, { pequeno: true, etiqueta: 'Periodo del detalle' });
 
@@ -364,7 +364,19 @@ export function abrirDetalle(E, id) {
     const v = calcularVentana(E.t, periodoHoja);
     const m = metricas(a.p, E.t, v, E.rf);
     const largo = PERIODOS.find(p => p.id === periodoHoja).largo.toLowerCase();
-    poner(vaciar(zonaHero),
+    const datos = serieBase100(a.p, E.t, v);
+    // una cartera no tiene precio: se ve su rentabilidad. Un activo, su precio de cada día en su divisa
+    const ex = esCartera ? null : extremos(a.p, v);
+    const base = ex ? a.p[ex.b] : 100;
+    if (ex) {
+      const cambio = a.p[ex.f] - base;
+      poner(vaciar(zonaHero),
+        el('div', { class: 'hero-etiqueta' }, `Precio el ${fecha(E.t[ex.f])}`),
+        el('div', { class: 'hero-fila' },
+          el('span', { class: 'hero-cifra', style: { fontSize: '40px' } }, precioActivo(a.p[ex.f], a.moneda)),
+          el('span', { class: `hero-detalle ${signo(m.rent)}` }, `${cambioPrecio(cambio, a.p[ex.f], a.moneda)} (${pct(m.rent).replace("-", "−")})`)),
+        el('div', { class: 'nota' }, `Cambio desde el ${fecha(E.t[ex.b])}, a ${precioActivo(base, a.moneda)}`));
+    } else poner(vaciar(zonaHero),
       el('div', { class: 'hero-etiqueta' }, `Rentabilidad en ${largo === 'todo el historial' ? 'todo el historial' : largo}`),
       el('div', { class: 'hero-fila' },
         el('span', { class: `hero-cifra ${signo(m.rent)}`, style: { fontSize: '40px' } }, pct(m.rent)),
@@ -373,13 +385,13 @@ export function abrirDetalle(E, id) {
     );
     destruirHoja();
     vaciar(zonaGrafico);
-    const datos = serieBase100(a.p, E.t, v);
     if (!datos || datos.length < 2) return;
     const color = m.rent >= 0 ? getComputedStyle(document.documentElement).getPropertyValue('--sube-marca').trim()
       : getComputedStyle(document.documentElement).getPropertyValue('--baja-marca').trim();
-    const marcas = marcasDelGrafico(E, a, marcasTodas, datos);
-    grafico = G.lineas(zonaGrafico, [{ id: a.id, nombre: a.nombre, color, datos, area: true }],
-      { modo: 'base', referencia: 100, dias: v.dias, aislado: true, marcas });
+    const linea = ex ? datos.map(([dia, y]) => [dia, y * base / 100]) : datos;
+    const marcas = marcasDelGrafico(E, a, marcasTodas, linea);
+    grafico = G.lineas(zonaGrafico, [{ id: a.id, nombre: a.nombre, color, datos: linea, area: true }],
+      { ...(ex ? { modo: 'precio', moneda: a.moneda } : { modo: 'base', referencia: 100 }), dias: v.dias, aislado: true, marcas });
     pintarLeyendaMovs(zonaLeyenda, E, marcasTodas, marcas);
   }
   fondo.hidden = false;
@@ -398,14 +410,13 @@ export function marcasDelGrafico(E, a, todas, datos) {
   const t0 = datos[0][0], t1 = datos[datos.length - 1][0];
   let ultimo = NaN;
   for (let k = a.p.length - 1; k >= 0; k--) if (a.p[k] > 0) { ultimo = a.p[k]; break; }
-  const moneda = (a.moneda || 'EUR').toUpperCase();
   const T = { texto2: css('--texto-2') };
   return todas.filter(m => m.t >= t0 && m.t <= t1 && valor.has(m.t)).map(m => {
     const desde = ultimo / a.p[m.i] - 1;
     const punto = m.tipo === 'venta'
       ? `border:2.5px solid ${m.color};box-sizing:border-box`
       : `background:${m.color}`;
-    const precio = m.precio > 0 ? ` a ${m.precio.toLocaleString('es-ES', { maximumFractionDigits: 4 })}${moneda === 'EUR' ? ' €' : ` ${escHtml(moneda)}`}` : '';
+    const precio = m.precio > 0 ? ` a ${escHtml(precioActivo(m.precio, a.moneda))}` : '';
     const html = `<div style="display:flex;align-items:center;gap:8px;line-height:1.5">
         <span style="width:9px;height:9px;border-radius:50%;${punto};flex:none"></span>
         <span><b>${escHtml(m.cartera.nombre)}</b> ${m.tipo === 'venta' ? 'vendió' : 'compró'} ${fmtTitulos.format(m.titulos)} tít.${precio}${m.importe ? ` · ${dinero(m.importe, 'EUR')}` : ''}</span>

@@ -331,7 +331,7 @@ export function aplicarSplits(movs, porId, t) {
     const f = factorSplit(s);
     if (serieSinAjustar(porId?.get(s.activo)?.p, t, s.fecha, f)) { quedan.push(s); continue; }
     out = out.map(m => (m.activo === s.activo && m.fecha < s.fecha && (m.tipo === 'compra' || m.tipo === 'venta') && m.titulos > 0
-      ? { ...m, titulos: m.titulos * f } : m));
+      ? { ...m, titulos: m.titulos * f, precio: m.precio > 0 ? m.precio / f : m.precio } : m));
   }
   return out.concat(quedan);
 }

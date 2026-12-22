@@ -121,9 +121,10 @@ def descargar_precios(lista, precios):
         if not precios.empty and a["id"] in precios.columns:
             u = precios[a["id"]].last_valid_index()
             if u is not None:
-                if u.date() >= hoy.date():
+                salto = C.salto_reciente(precios[a["id"]])   # un split a medio ajustar: todo otra vez
+                if u.date() >= hoy.date() and not salto:
                     continue
-                desde = max(inicio, (u - pd.Timedelta(days=SOLAPE_DIAS)).to_pydatetime())
+                desde = inicio if salto else max(inicio, (u - pd.Timedelta(days=SOLAPE_DIAS)).to_pydatetime())
         pendientes.append((a, desde))
     if not pendientes:
         return {}, {}, 0
@@ -196,6 +197,12 @@ def descargar_divisas(lista, divisas):
 def escribir(clave, nuevos_p, nuevos_x):
     actuales = trozos_actuales(clave)
     precios, divisas = C.juntar(list(actuales.values()))
+    nuevos_p = nuevos_p.copy()
+    for k in [k for k in nuevos_p.columns if k in precios.columns]:
+        antes, ahora, factor = C.encajar(precios[k], nuevos_p[k])   # que un split no deje dos escalas
+        if factor != 1.0:
+            print(f"Split: {k}, precios anteriores × {factor:g}")
+        precios[k], nuevos_p[k] = antes.reindex(precios.index), ahora.reindex(nuevos_p.index)
     precios = C.mezclar(nuevos_p, precios)
     divisas = C.mezclar(nuevos_x, divisas)
     cambiados = []

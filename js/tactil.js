@@ -42,7 +42,8 @@ export function graficoTactil(div, { series, formatoEje = v => String(v), base =
   if (!(hi > lo)) { hi = lo + 1; lo -= 1; }
   const margen = (hi - lo) * 0.08;
   lo -= margen; hi += margen;
-  const ARR = 10, ABA = 22, DER = 46;
+  const ARR = 10, ABA = 22;
+  let DER = 46;   // sitio para las etiquetas de la derecha; crece si son largas (12.345,00 €)
 
   const X = t => ((t - t0) / (t1 - t0 || 1)) * (W - DER);
   const Y = v => ARR + ((hi - v) / (hi - lo)) * (H - ARR - ABA);
@@ -62,6 +63,8 @@ export function graficoTactil(div, { series, formatoEje = v => String(v), base =
     g.font = `11px ${fuente}`;
     g.textBaseline = 'middle';
     g.textAlign = 'left';
+    DER = 46;
+    for (let v = Math.ceil(lo / p) * p; v <= hi; v += p) DER = Math.max(DER, Math.ceil(g.measureText(formatoEje(v, p)).width) + 10);
     for (let v = Math.ceil(lo / p) * p; v <= hi; v += p) {
       const y = Math.round(Y(v)) + 0.5;
       g.strokeStyle = sep; g.lineWidth = 1; g.setLineDash([]);
