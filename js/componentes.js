@@ -416,7 +416,7 @@ export function marcasDelGrafico(E, a, todas, datos) {
     const punto = m.tipo === 'venta'
       ? `border:2.5px solid ${m.color};box-sizing:border-box`
       : `background:${m.color}`;
-    const precio = m.precio > 0 ? ` a ${escHtml(precioActivo(m.precio, a.moneda))}` : '';
+    const precio = m.precio > 0 ? ` a ${escHtml(precioActivo(m.precio, m.moneda))}` : '';
     const html = `<div style="display:flex;align-items:center;gap:8px;line-height:1.5">
         <span style="width:9px;height:9px;border-radius:50%;${punto};flex:none"></span>
         <span><b>${escHtml(m.cartera.nombre)}</b> ${m.tipo === 'venta' ? 'vendió' : 'compró'} ${fmtTitulos.format(m.titulos)} tít.${precio}${m.importe ? ` · ${dinero(m.importe, 'EUR')}` : ''}</span>

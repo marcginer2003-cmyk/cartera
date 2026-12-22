@@ -117,7 +117,7 @@ export function entradasYSalidas(E, id, carteras = E.carteras || [], ajustar = x
       let i = ultimoHasta(E.t, dia);
       while (i > 0 && !(a.p[i] > 0)) i--;
       if (i < 0 || !(a.p[i] > 0)) continue;
-      out.push({ i, t: E.t[i], fecha: dia, cartera: c, color, tipo: m.tipo, titulos: +m.titulos || 0, precio: +m.precio || 0, importe: +m.importe || 0 });
+      out.push({ i, t: E.t[i], fecha: dia, cartera: c, color, tipo: m.tipo, titulos: +m.titulos || 0, precio: +m.precio || 0, moneda: m.moneda_precio || a.moneda, importe: +m.importe || 0 });
     }
   }
   return out.sort((x, y) => x.t - y.t);
