@@ -193,24 +193,26 @@ export function lineas(div, series, opciones = {}) {
 export function dispersion(div, puntos, opciones = {}) {
   const T = tema();
   const g = crear(div);
-  const { xMax, yMin, yMax } = opciones.limites || {};
+  const { xMin, xMax, yMin, yMax } = opciones.limites || {};
+  const enX = opciones.nombreX || 'Volatilidad';
+  const ejePct = v => `${(v * 100).toLocaleString('es-ES', { maximumFractionDigits: 1 })} %`;
   g.setOption({
     animation: false,
     textStyle: { fontFamily: T.fuente },
     grid: { left: 12, right: 40, top: 36, bottom: 30, containLabel: true },
     xAxis: {
-      type: 'value', name: opciones.nombreX || 'Volatilidad', nameLocation: 'middle', nameGap: 28,
+      type: 'value', name: enX, nameLocation: 'middle', nameGap: 28,
       nameTextStyle: { color: T.texto2, fontSize: 12 },
       axisLine: { lineStyle: { color: T.sepFuerte } }, axisTick: { show: false },
       splitLine: { lineStyle: { color: T.sep } },
-      axisLabel: { color: T.texto2, fontSize: 11, formatter: v => `${(v * 100).toLocaleString('es-ES', { maximumFractionDigits: 0 })} %` },
-      min: 0, max: xMax,
+      axisLabel: { color: T.texto2, fontSize: 11, formatter: ejePct },
+      min: xMin ?? 0, max: xMax,
     },
     yAxis: {
       type: 'value', name: opciones.nombreY || 'Rentabilidad', nameTextStyle: { color: T.texto2, fontSize: 12, align: 'left' },
       axisLine: { show: false }, axisTick: { show: false },
       splitLine: { lineStyle: { color: T.sep } },
-      axisLabel: { color: T.texto2, fontSize: 11, formatter: v => `${(v * 100).toLocaleString('es-ES', { maximumFractionDigits: 0 })} %` },
+      axisLabel: { color: T.texto2, fontSize: 11, formatter: ejePct },
       min: yMin, max: yMax,
     },
     tooltip: {
@@ -219,11 +221,19 @@ export function dispersion(div, puntos, opciones = {}) {
         const d = p.data.ref;
         return `<div style="font-weight:650;margin-bottom:2px">${esc(d.nombre)}</div>
           <div style="color:${T.texto2}">${esc(d.sub || '')}</div>
-          <div style="margin-top:4px;font-variant-numeric:tabular-nums">${esc(opciones.nombreY || 'Rentabilidad')}: <b>${pct(d.y)}</b><br>Volatilidad: <b>${pct(d.x).replace('+', '')}</b></div>`;
+          <div style="margin-top:4px;font-variant-numeric:tabular-nums">${esc(opciones.nombreY || 'Rentabilidad')}: <b>${pct(d.y)}</b><br>${esc(enX)}: <b>${pct(d.x).replace(/^\+/, '')}</b></div>`;
       },
     },
-    series: [{
-      type: 'scatter',
+    series: [...(opciones.linea ? [{
+      type: 'line', data: opciones.linea, showSymbol: false, silent: true, z: 1, smooth: 0.2,
+      lineStyle: { color: T.texto3, width: 2 }, tooltip: { show: false },
+      markArea: opciones.banda ? {
+        silent: true, itemStyle: { color: css('--acento-suave') },
+        label: { show: true, position: 'insideTop', color: T.texto2, fontSize: 11, fontFamily: T.fuente },
+        data: [[{ name: opciones.banda.nombre, xAxis: opciones.banda.desde }, { xAxis: opciones.banda.hasta }]],
+      } : undefined,
+    }] : []), {
+      type: 'scatter', cursor: opciones.alPulsar ? 'pointer' : 'default',
       data: puntos.map(p => ({
         value: [p.x, p.y], ref: p,
         symbol: p.forma || 'circle', symbolSize: p.tam || 9,
@@ -236,6 +246,7 @@ export function dispersion(div, puntos, opciones = {}) {
       labelLine: { show: true, lineStyle: { color: T.texto3, width: 1 } },
     }],
   });
+  if (opciones.alPulsar) g.on('click', p => { if (p.data?.ref) opciones.alPulsar(p.data.ref); });
   return g;
 }
 
